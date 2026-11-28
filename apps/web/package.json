@@ -3,10 +3,15 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "generate:snapshot": "node lib/compile-snapshot-schema.mjs",
+    "predev": "npm run generate:snapshot",
     "dev": "next dev",
     "lint": "eslint . --max-warnings=0",
+    "pretypecheck": "npm run generate:snapshot",
     "typecheck": "next typegen && tsc --noEmit",
+    "prebuild": "npm run generate:snapshot",
     "build": "next build",
+    "pretest": "npm run generate:snapshot",
     "test": "node --test tests/*.test.ts"
   },
   "dependencies": {
@@ -20,6 +25,7 @@
     "@types/node": "^24.0.0",
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
+    "ajv": "8.20.0",
     "eslint": "10.16.0",
     "eslint-plugin-react-hooks": "^7.1.1",
     "typescript": "~6.0.0",

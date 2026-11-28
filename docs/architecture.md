@@ -19,12 +19,12 @@ flowchart LR
 | Path | Responsibility |
 | --- | --- |
 | `pipelines/` | Source adapter, season partitions, metric SQL, and snapshot generation. |
-| `contracts/v1/` | Local schedule and analytics contracts and the planned shared JSON Schema for the published snapshot. |
+| `contracts/v1/` | Local schedule and analytics contracts and the shared JSON Schema for the published snapshot. |
 | `apps/web/` | Next.js App Router static export and dashboard. Stage the snapshot in `public/data/v1/` before building and deploy `apps/web/out`. |
 | `tests/fixtures/` | Small offline fixtures for source parsing, metrics, and the web reader. |
 | `.github/workflows/` | Pull request checks and a separate production release workflow. |
 
-The repository pins Node.js in `.nvmrc` and Python in `.python-version` and tracks the npm and uv lockfiles. Pull request CI replays schedule fixtures, reconciles the analytics models, and verifies that the static export renders the Atlanta and Pittsburgh defaults. Keep raw downloads, Parquet, DuckDB databases, and generated site files in ignored output directories. Production builds will use the staged, validated snapshot.
+The repository pins Node.js in `.nvmrc` and Python in `.python-version` and tracks the npm and uv lockfiles. Pull request CI replays schedule fixtures, reconciles the analytics models, and verifies the exported dashboard and snapshot. Keep raw downloads, Parquet, DuckDB databases, and generated site files in ignored output directories. Production builds use the staged, validated snapshot.
 
 ## Sources and metrics
 
@@ -38,14 +38,16 @@ Weekly team stats, EPA per play, success rate, and player data follow once the i
 
 Serve `/data/v1/snapshot.json` as one revalidated HTTP resource so the app reads results and their provenance together. Start with a 128 KiB gzip ceiling for the two-season payload. Include `schema_version`, `snapshot_id`, `generated_at`, a metric-definition version, source URL and revision, attribution and license, and per-season results coverage and metrics. Keep the v1 endpoint compatible across app deploys. Revisit season-level files when historical coverage approaches the payload ceiling.
 
-The same schema governs the Python publisher and the TypeScript reader. Validate it alongside unique keys, expected team and season coverage, and aggregate reconciliation. Compare overlapping seasons with production to catch dropped games and lost final scores. Review any upstream correction that removes a previously published result before promoting it. The web reader shows an unavailable state for failed or unsupported payloads.
+The same schema governs the Python publisher and the TypeScript reader. The publisher checks unique keys, expected team and season coverage, and aggregate reconciliation. It compares overlapping seasons with production to catch dropped games and lost final scores. The web reader shows an unavailable state for failed or unsupported payloads. [Snapshot JSON Schema](../contracts/v1/snapshot.schema.json)
 
 ## Production release and recovery
 
-1. Run scheduled and manual releases through one serialized GitHub Actions workflow. Read the currently published snapshot as the last-known-good baseline after the run acquires the release lock. Make the first release an explicit bootstrap and require the current `main` revision before each publish, including retries.
+1. Run manual releases through one serialized GitHub Actions workflow, which also supports the planned scheduled refresh. Read the currently published snapshot as the last-known-good baseline after the run acquires the release lock. Make the first release an explicit bootstrap and require the current `main` revision before each publish, including retries.
 2. Fetch with bounded retries and validate the full candidate in staging. Derive the snapshot ID from canonical, sorted dashboard content and versioned definitions. Record fetch and generation timestamps in metadata and exclude them from the change check. An identical snapshot ends the scheduled run before deployment.
 3. Stage the candidate in the app, build the export, and smoke-test it before sending the prebuilt folder to Netlify. Give deployment credentials only to the protected deploy job. A manual app-only release can rebuild against the verified published snapshot when the web code changes.
 4. Verify the published deploy ID and live snapshot ID before reporting success. Failed checks before upload leave the active deployment in place. If the upload outcome is ambiguous, check Netlify before retrying. For rollback, pause the publisher and restore a retained successful deploy. Record the code revision, dataset ID, and deploy ID in the workflow summary. [Netlify manual deploys](https://docs.netlify.com/deploy/create-deploys/) · [Netlify deploy retention and rollback](https://docs.netlify.com/deploy/manage-deploys/manage-deploys-overview/)
+
+[Release setup and operation](releases.md)
 
 ## Freshness and operating cost
 

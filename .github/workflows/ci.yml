@@ -28,8 +28,15 @@ jobs:
       - run: npm ci
       - run: npm run lint
       - run: npm run typecheck
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: "0.13.10"
+      - run: uv sync --locked
+      - run: uv run --locked --offline python tests/pipelines/build_snapshot_fixture.py
       - run: npm run build
       - run: npm test
+        env:
+          EXPECT_SNAPSHOT: "1"
 
   pipelines:
     name: Pipelines

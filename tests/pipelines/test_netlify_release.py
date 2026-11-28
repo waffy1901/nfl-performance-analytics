@@ -1,0 +1,143 @@
+"""Exercise the release boundary with a simulated Netlify project."""
+
+import json
+from datetime import UTC, datetime
+from hashlib import sha256
+from importlib.util import module_from_spec, spec_from_file_location
+from pathlib import Path
+from zipfile import ZipFile
+
+import pytest
+
+SOURCE = Path(__file__).resolve().parents[2] / ".github/scripts/netlify_release.py"
+SPEC = spec_from_file_location("netlify_release_workflow", SOURCE)
+assert SPEC is not None and SPEC.loader is not None
+release = module_from_spec(SPEC)
+SPEC.loader.exec_module(release)
+
+ORIGIN = "https://analytics.example.com"
+SITE_ID = "aeb93ce7-252c-45e8-9fd4-82f5d3af89b6"
+SITE_PATH = f"sites/{SITE_ID}"
+PREVIOUS = b'{"snapshot_id":"previous"}'
+CANDIDATE = b'{"snapshot_id":"candidate"}'
+
+
+def test_release_window_rolls_over_in_eastern_time():
+    assert release.release_seasons(datetime(2026, 9, 1, 3, 59, tzinfo=UTC)) == (
+        2024,
+        2025,
+    )
+    assert release.release_seasons(datetime(2026, 9, 1, 4, tzinfo=UTC)) == (2025, 2026)
+
+
+@pytest.mark.parametrize(
+    ("mode", "body", "error"),
+    [
+        ("bootstrap", None, None),
+        ("bootstrap", PREVIOUS, "requires a 404"),
+        ("refresh", None, "snapshot is missing"),
+        ("refresh", PREVIOUS, None),
+        ("app-only", b"", None),
+    ],
+)
+def test_baseline_fetch_respects_release_mode(monkeypatch, tmp_path, mode, body, error):
+    destination = tmp_path / "baseline.json"
+    output = tmp_path / "output"
+    monkeypatch.setenv("RELEASE_MODE", mode)
+    monkeypatch.setenv("NETLIFY_PRODUCTION_URL", ORIGIN)
+    monkeypatch.setenv("GITHUB_OUTPUT", str(output))
+    monkeypatch.setattr(release, "live_snapshot", lambda origin: (body, "no-cache"))
+
+    if error:
+        with pytest.raises(ValueError, match=error):
+            release.fetch_baseline(destination)
+        assert not destination.exists()
+        assert not output.exists()
+        return
+
+    digest = sha256(body).hexdigest() if body is not None else ""
+    assert release.fetch_baseline(destination) is None
+    assert output.read_text() == f"digest={digest}\n"
+    if body is not None:
+        assert destination.read_bytes() == body
+
+
+@pytest.mark.parametrize(
+    "scenario", ["verified", "moved baseline", "moved main", "upload failure"]
+)
+def test_upload_requires_current_main_and_baseline(monkeypatch, tmp_path, scenario):
+    package = tmp_path / "static-site.zip"
+    summary = tmp_path / "summary"
+    site = {
+        "id": SITE_ID,
+        "ssl_url": ORIGIN,
+        "published_deploy": {"id": "previous-deploy"},
+    }
+    uploads = []
+
+    with ZipFile(package, "w") as archive:
+        archive.writestr("index.html", "<title>Analytics</title>")
+        archive.writestr(release.SNAPSHOT_PATH, CANDIDATE)
+
+    settings = {
+        "NETLIFY_PRODUCTION_URL": ORIGIN,
+        "NETLIFY_SITE_ID": SITE_ID,
+        "SNAPSHOT_DIGEST": sha256(CANDIDATE).hexdigest(),
+        "SNAPSHOT_ID": json.loads(CANDIDATE)["snapshot_id"],
+        "BASELINE_DIGEST": sha256(PREVIOUS).hexdigest(),
+        "GITHUB_RUN_ID": "12",
+        "GITHUB_RUN_ATTEMPT": "1",
+        "GITHUB_STEP_SUMMARY": str(summary),
+    }
+    for name, value in settings.items():
+        monkeypatch.setenv(name, value)
+
+    def api(path, data=None):
+        if data is not None:
+            uploads.append((path, data))
+            if scenario == "upload failure":
+                raise OSError("network ended during upload")
+            site["published_deploy"] = {"id": "candidate-deploy"}
+            return {"id": "candidate-deploy"}
+        if path == SITE_PATH:
+            return site
+        assert path == f"{SITE_PATH}/deploys/candidate-deploy"
+        return {"state": "ready"}
+
+    def live_snapshot(origin):
+        assert origin == ORIGIN
+        if scenario == "moved baseline":
+            return b"another snapshot", "no-cache"
+        return (CANDIDATE if uploads else PREVIOUS), "public, no-cache"
+
+    def verify_main():
+        if scenario == "moved main":
+            raise ValueError("revision is no longer current")
+
+    monkeypatch.setattr(release, "netlify_request", api)
+    monkeypatch.setattr(release, "live_snapshot", live_snapshot)
+    monkeypatch.setattr(release, "verify_main", verify_main)
+
+    if scenario == "verified":
+        release.publish(package)
+        message = summary.read_text()
+        assert "previous-deploy" in message
+        assert "candidate-deploy" in message
+        assert "Verified snapshot" in message
+    elif scenario == "moved baseline":
+        with pytest.raises(ValueError, match="snapshot changed"):
+            release.publish(package)
+    elif scenario == "moved main":
+        with pytest.raises(ValueError, match="revision is no longer current"):
+            release.publish(package)
+    else:
+        with pytest.raises(ValueError, match="Check Netlify and the public snapshot"):
+            release.publish(package)
+        assert "Verified snapshot" not in summary.read_text()
+
+    if scenario in {"verified", "upload failure"}:
+        assert uploads == [
+            (f"{SITE_PATH}/deploys?title=GitHub+Actions+12%2F1", package.read_bytes())
+        ]
+    else:
+        assert not uploads

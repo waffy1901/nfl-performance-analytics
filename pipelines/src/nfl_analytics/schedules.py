@@ -168,13 +168,8 @@ def _game_status(game: dict, *, future: bool) -> str:
     return "unresolved"
 
 
-def validate_season_coverage(
-    games: pl.DataFrame, season: int, *, as_of: datetime
-) -> None:
-    """Reject incomplete regular-season slates and incomplete historical brackets."""
-    regular = games.filter(pl.col("game_type") == "REG")
-    appearances = Counter(regular["away_franchise_id"])
-    appearances.update(regular["home_franchise_id"])
+def expected_regular_games(season: int) -> dict[str, int]:
+    """Return the expected regular-season slate size for each franchise."""
     games_per_team = 17 if season >= 2021 else 16
     expected = {
         team.franchise_id: games_per_team for team in teams_for_season(season).values()
@@ -182,7 +177,17 @@ def validate_season_coverage(
     if season == 2022:
         # nflverse omits the canceled Week 17 Bills at Bengals game.
         expected.update(BUF=16, CIN=16)
-    for team, count in expected.items():
+    return expected
+
+
+def validate_season_coverage(
+    games: pl.DataFrame, season: int, *, as_of: datetime
+) -> None:
+    """Reject incomplete regular-season slates and incomplete historical brackets."""
+    regular = games.filter(pl.col("game_type") == "REG")
+    appearances = Counter(regular["away_franchise_id"])
+    appearances.update(regular["home_franchise_id"])
+    for team, count in expected_regular_games(season).items():
         if appearances[team] != count:
             raise ValueError(
                 f"Season {season} has {appearances[team]} regular-season games for {team}, expected {count}"

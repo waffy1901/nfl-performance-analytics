@@ -1,0 +1,307 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "NFL Performance Analytics snapshot v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "metric_definition_version",
+    "snapshot_id",
+    "generated_at",
+    "source",
+    "seasons"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "metric_definition_version": {
+      "const": 1
+    },
+    "snapshot_id": {
+      "$ref": "#/definitions/sha256"
+    },
+    "generated_at": {
+      "$ref": "#/definitions/timestamp"
+    },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "url",
+        "attribution",
+        "license",
+        "license_url"
+      ],
+      "properties": {
+        "url": {
+          "const": "https://github.com/nflverse/nflverse-data/releases/download/schedules/games.parquet"
+        },
+        "attribution": {
+          "type": "string",
+          "minLength": 1
+        },
+        "license": {
+          "const": "CC BY 4.0"
+        },
+        "license_url": {
+          "const": "https://creativecommons.org/licenses/by/4.0/"
+        }
+      }
+    },
+    "seasons": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/definitions/season"
+      }
+    }
+  },
+  "definitions": {
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$",
+      "minLength": 64,
+      "maxLength": 64
+    },
+    "timestamp": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,6})?Z$"
+    },
+    "date": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+      "minLength": 10,
+      "maxLength": 10
+    },
+    "franchise_id": {
+      "type": "string",
+      "pattern": "^[A-Z]{2,3}$",
+      "minLength": 2,
+      "maxLength": 3
+    },
+    "count": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "nullable_points": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0
+    },
+    "nullable_average": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "minimum": 0
+    },
+    "season": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "season",
+        "source_revision",
+        "retrieved_at",
+        "first_final_date",
+        "last_final_date",
+        "stale_after",
+        "teams"
+      ],
+      "properties": {
+        "season": {
+          "type": "integer",
+          "minimum": 1999,
+          "maximum": 9998
+        },
+        "source_revision": {
+          "$ref": "#/definitions/sha256"
+        },
+        "retrieved_at": {
+          "$ref": "#/definitions/timestamp"
+        },
+        "first_final_date": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/date"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "last_final_date": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/date"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "stale_after": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/timestamp"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "teams": {
+          "type": "array",
+          "minItems": 31,
+          "maxItems": 32,
+          "items": {
+            "$ref": "#/definitions/team"
+          }
+        }
+      }
+    },
+    "team": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "franchise_id",
+        "team_name",
+        "games_listed",
+        "games_played",
+        "games_scheduled",
+        "games_unresolved",
+        "wins",
+        "losses",
+        "ties",
+        "win_percentage",
+        "points_for",
+        "points_against",
+        "point_differential",
+        "league_rank",
+        "games"
+      ],
+      "properties": {
+        "franchise_id": {
+          "$ref": "#/definitions/franchise_id"
+        },
+        "team_name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "games_listed": {
+          "type": "integer",
+          "minimum": 16,
+          "maximum": 17
+        },
+        "games_played": {
+          "$ref": "#/definitions/count"
+        },
+        "games_scheduled": {
+          "$ref": "#/definitions/count"
+        },
+        "games_unresolved": {
+          "$ref": "#/definitions/count"
+        },
+        "wins": {
+          "$ref": "#/definitions/count"
+        },
+        "losses": {
+          "$ref": "#/definitions/count"
+        },
+        "ties": {
+          "$ref": "#/definitions/count"
+        },
+        "win_percentage": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 1
+        },
+        "points_for": {
+          "$ref": "#/definitions/nullable_points"
+        },
+        "points_against": {
+          "$ref": "#/definitions/nullable_points"
+        },
+        "point_differential": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "league_rank": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1,
+          "maximum": 32
+        },
+        "games": {
+          "type": "array",
+          "maxItems": 17,
+          "items": {
+            "$ref": "#/definitions/game"
+          }
+        }
+      }
+    },
+    "game": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "game_id",
+        "game_number",
+        "week",
+        "game_date",
+        "opponent_franchise_id",
+        "is_home",
+        "points_for",
+        "points_against",
+        "trailing_3_points_for",
+        "trailing_3_points_against"
+      ],
+      "properties": {
+        "game_id": {
+          "type": "string",
+          "pattern": "^[0-9]{4}_[0-9]{2}_[A-Z]{2,3}_[A-Z]{2,3}$"
+        },
+        "game_number": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 17
+        },
+        "week": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 18
+        },
+        "game_date": {
+          "$ref": "#/definitions/date"
+        },
+        "opponent_franchise_id": {
+          "$ref": "#/definitions/franchise_id"
+        },
+        "is_home": {
+          "type": "boolean"
+        },
+        "points_for": {
+          "$ref": "#/definitions/count"
+        },
+        "points_against": {
+          "$ref": "#/definitions/count"
+        },
+        "trailing_3_points_for": {
+          "$ref": "#/definitions/nullable_average"
+        },
+        "trailing_3_points_against": {
+          "$ref": "#/definitions/nullable_average"
+        }
+      }
+    }
+  }
+}
