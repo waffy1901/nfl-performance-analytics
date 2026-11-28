@@ -1,15 +1,17 @@
 import assert from "node:assert/strict";
 import { readFile, stat } from "node:fs/promises";
 import { test } from "node:test";
-import featuredTeams from "../../../tests/fixtures/featured-teams.json" with { type: "json" };
+import featuredTeams from "../app/featured-teams.json" with { type: "json" };
 
 const exportDirectory = new URL("../out/", import.meta.url);
 
-test("the exported homepage renders both fixture teams and ships its assets", async () => {
+test("the exported homepage renders the default teams and ships its assets", async () => {
   const html = await readFile(new URL("index.html", exportDirectory), "utf8");
 
   assert.match(html, /<h1>NFL Performance Analytics<\/h1>/);
-  for (const { name } of featuredTeams) {
+  assert.deepEqual(featuredTeams.map(({ id }) => id), ["ATL", "PIT"]);
+  for (const { id, name } of featuredTeams) {
+    assert.ok(html.includes(`data-team="${id}"`), `${id} missing from exported HTML`);
     assert.ok(html.includes(`<strong>${name}</strong>`), `${name} missing from exported HTML`);
   }
 

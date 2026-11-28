@@ -1,4 +1,4 @@
-import featuredTeams from "../../../tests/fixtures/featured-teams.json";
+import featuredTeams from "./featured-teams.json";
 
 export default function HomePage() {
   return (
@@ -17,7 +17,7 @@ export default function HomePage() {
             </li>
           ))}
         </ul>
-        <p className="data-status">Season results will appear once the data pipeline is ready.</p>
+        <p className="data-status">Season results will appear after the first dashboard data release.</p>
       </section>
     </main>
   );

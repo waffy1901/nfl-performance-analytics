@@ -19,18 +19,18 @@ flowchart LR
 | Path | Responsibility |
 | --- | --- |
 | `pipelines/` | Source adapter, season partitions, metric SQL, and snapshot generation. |
-| `contracts/v1/` | Shared JSON Schema for the published snapshot. |
+| `contracts/v1/` | Local schedule partition contract and the planned shared JSON Schema for the published snapshot. |
 | `apps/web/` | Next.js App Router static export and dashboard. Stage the snapshot in `public/data/v1/` before building and deploy `apps/web/out`. |
 | `tests/fixtures/` | Small offline fixtures for source parsing, metrics, and the web reader. |
 | `.github/workflows/` | Pull request checks and a separate production release workflow. |
 
-The repository pins Node.js in `.nvmrc` and Python in `.python-version` and tracks the npm and uv lockfiles. Pull request CI runs offline data tests and verifies the static export with the featured-team fixture. Keep raw downloads, Parquet, and generated site files in ignored output directories. Production builds will use the staged, validated snapshot.
+The repository pins Node.js in `.nvmrc` and Python in `.python-version` and tracks the npm and uv lockfiles. Pull request CI replays the schedule fixtures and verifies that the static export renders the Atlanta and Pittsburgh defaults. Keep raw downloads, Parquet, and generated site files in ignored output directories. Production builds will use the staged, validated snapshot.
 
 ## Sources and metrics
 
-Use `nflreadpy.load_schedules()` for schedules and game results. Normalize by `season` and upstream `game_id`, using a season-aware team registry for franchise IDs and display names. Replace whole season partitions on reruns so source corrections can be applied consistently. Record the asset URL, retrieval time, and a digest of the canonical normalized input rows for each batch. Use a source update time when the adapter can tie it to the retrieved revision. Verify redistribution terms for the exact assets and credit nflverse and Lee Sharpe before public release. [nflreadpy loader](https://github.com/nflverse/nflreadpy/blob/main/src/nflreadpy/load_schedules.py) · [Schedules release](https://github.com/nflverse/nflverse-data/releases/tag/schedules) · [nflverse licensing](https://github.com/nflverse#licensing)
+The ingestion command calls `nflreadpy.load_schedules()` with explicit seasons. It keeps the upstream `game_id` and resolves franchise IDs and display names for the season. Each refresh stages all selected partitions and publishes them with one atomic manifest update. The manifest records the asset URL, retrieval time, and digest of the projected input for each season. [Schedule schema, replay fixtures, and attribution](../contracts/v1/schedules.md)
 
-Build two team-game rows from each completed regular-season game. Confirm how the source represents final, unresolved, and canceled games. Future games and unresolved results stay out of aggregates. Use final scores including overtime, count ties separately, and leave missing values explicit.
+Build two team-game rows from each schedule row with `game_type = REG` and `status = final`. Use final scores including overtime, count ties separately, and leave missing values explicit.
 
 | Metric | Definition |
 | --- | --- |
