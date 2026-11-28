@@ -2,7 +2,7 @@
 
 The dashboard will compare NFL teams using regular-season results, scoring trends, and league rankings. It features the Atlanta Falcons and Pittsburgh Steelers by default. The project targets $0/month in infrastructure costs.
 
-The foundation includes a static Next.js homepage with featured-team labels, a Python package scaffold, and fixture-based pull request checks. See the [architecture](docs/architecture.md) and [GitHub roadmap](https://github.com/waffy1901/nfl-performance-analytics/issues/1).
+The repository includes a static Next.js homepage with Atlanta and Pittsburgh defaults, a local schedule and results pipeline, and fixture-based pull request checks. See the [architecture](docs/architecture.md) and [GitHub roadmap](https://github.com/waffy1901/nfl-performance-analytics/issues/1).
 
 ## Project phases
 
@@ -37,7 +37,23 @@ uv run --locked --offline ruff check .
 uv run --locked --offline pytest
 ```
 
-Dependency setup uses public package registries. The app and tests use the checked-in fixture in `tests/fixtures/` and require no credentials or live NFL feed. Keep raw downloads and pipeline outputs under `data/`.
+Dependency setup uses public package registries. Pull request tests use checked-in fixtures and require no credentials or live NFL feed.
+
+## Ingest schedules and results
+
+After `uv sync --locked`, run the ingestion command on macOS or Linux. Repeat `--season` to select multiple seasons.
+
+```sh
+uv run --locked nfl-ingest-schedules --season 2025
+```
+
+The command fetches the nflverse schedule asset and writes validated Parquet files under `data/schedules/v1/`. Read `manifest.json` in that directory for the current partition paths and provenance. Use `--output-dir` for an isolated run. Failed refreshes leave the previous manifest and its partitions readable. [Schedule contract and data attribution](contracts/v1/schedules.md)
+
+Replay the checked-in schedules without a network connection.
+
+```sh
+uv run --locked --offline pytest tests/pipelines/test_schedules.py
+```
 
 ## Static export and Netlify
 

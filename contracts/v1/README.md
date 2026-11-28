@@ -1,3 +1,4 @@
-# Dashboard snapshot contract
+# Version 1 contracts
 
-The v1 JSON Schema is tracked in [issue #5](https://github.com/waffy1901/nfl-performance-analytics/issues/5).
+- [Local schedule partitions and provenance](schedules.md)
+- [Published dashboard snapshot schema, tracked in issue #5](https://github.com/waffy1901/nfl-performance-analytics/issues/5)
