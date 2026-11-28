@@ -1,0 +1,95 @@
+:root {
+  color-scheme: light;
+  font-family: system-ui, sans-serif;
+  color: #172534;
+  background: #f1f4f6;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+}
+
+main {
+  max-width: 64rem;
+  margin-inline: auto;
+  padding: clamp(1rem, 5vw, 3rem);
+}
+
+.intro {
+  padding: clamp(1.25rem, 5vw, 3rem);
+  border-radius: 1rem;
+  background: #172534;
+  color: #fff;
+}
+
+h1 {
+  max-width: 16ch;
+  margin: 0;
+  font-size: clamp(2rem, 1.4rem + 3vw, 3.75rem);
+  line-height: 1.1;
+  overflow-wrap: anywhere;
+}
+
+.intro p {
+  max-width: 45ch;
+  margin: 1rem 0 0;
+  color: #dce5ed;
+  line-height: 1.6;
+}
+
+section {
+  margin-block-start: 2rem;
+}
+
+h2 {
+  margin: 0 0 0.75rem;
+  font-size: 1.125rem;
+}
+
+.team-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  gap: 1rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.team-grid li {
+  display: grid;
+  gap: 0.375rem;
+  padding: 1.25rem;
+  border: 1px solid #cad4dc;
+  border-block-start: 0.25rem solid var(--team-accent, #536678);
+  border-radius: 0.75rem;
+  background: #fff;
+}
+
+[data-team="ATL"] {
+  --team-accent: #a71930;
+}
+
+[data-team="PIT"] {
+  --team-accent: #ba830d;
+}
+
+.team-code {
+  color: #415468;
+  font-size: 0.875rem;
+  font-weight: 700;
+  letter-spacing: 0.09em;
+}
+
+.team-grid strong {
+  font-size: 1.125rem;
+}
+
+.data-status {
+  margin: 1rem 0 0;
+  color: #415468;
+  line-height: 1.6;
+}
