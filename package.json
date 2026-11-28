@@ -1,0 +1,12 @@
+{
+  "name": "nfl-performance-analytics",
+  "private": true,
+  "workspaces": ["apps/web"],
+  "scripts": {
+    "dev": "npm run dev --workspace apps/web",
+    "lint": "npm run lint --workspace apps/web",
+    "typecheck": "npm run typecheck --workspace apps/web",
+    "build": "npm run build --workspace apps/web",
+    "test": "npm test --workspace apps/web"
+  }
+}

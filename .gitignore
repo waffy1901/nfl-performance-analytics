@@ -1,0 +1,26 @@
+# Web workspace
+node_modules/
+/apps/web/.next/
+/apps/web/out/
+/apps/web/next-env.d.ts
+*.tsbuildinfo
+
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+/dist/
+*.egg-info/
+
+# Local downloads, generated data, and deployment state
+/data/
+/apps/web/public/data/
+.netlify/
+
+# Local settings
+.env
+.env.*
+!.env.example
+.DS_Store

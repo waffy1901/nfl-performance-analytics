@@ -1,0 +1,26 @@
+[project]
+name = "nfl-performance-analytics"
+version = "0.1.0"
+description = "Data pipelines for NFL Performance Analytics"
+requires-python = ">=3.14,<3.15"
+dependencies = []
+
+[build-system]
+requires = ["uv_build==0.13.10"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pytest>=9,<10",
+    "ruff>=0.15,<1",
+]
+
+[tool.uv.build-backend]
+module-name = "nfl_analytics"
+module-root = "pipelines/src"
+
+[tool.pytest.ini_options]
+testpaths = ["tests/pipelines"]
+
+[tool.ruff.lint]
+extend-select = ["I"]
