@@ -1,0 +1,151 @@
+name: Publish dashboard
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Release mode
+        required: true
+        default: refresh
+        type: choice
+        options:
+          - refresh
+          - bootstrap
+          - app-only
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nfl-production-release
+  cancel-in-progress: false
+
+env:
+  NETLIFY_PRODUCTION_URL: ${{ vars.NETLIFY_PRODUCTION_URL }}
+  RELEASE_MODE: ${{ inputs.mode || 'refresh' }}
+
+jobs:
+  prepare:
+    name: Prepare release
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      NEXT_TELEMETRY_DISABLED: "1"
+    outputs:
+      publish: ${{ steps.snapshot.outputs.publish }}
+      snapshot_id: ${{ steps.snapshot.outputs.snapshot_id }}
+      snapshot_digest: ${{ steps.snapshot.outputs.snapshot_digest }}
+      baseline_digest: ${{ steps.baseline.outputs.digest }}
+      artifact_id: ${{ steps.upload.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: python3 .github/scripts/netlify_release.py check-main
+      - name: Fetch the live snapshot
+        id: baseline
+        run: python3 .github/scripts/netlify_release.py baseline "$RUNNER_TEMP/published.json"
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: "0.13.10"
+      - run: uv sync --locked
+      - name: Stage and compare the snapshot
+        id: snapshot
+        env:
+          BASELINE_DIGEST: ${{ steps.baseline.outputs.digest }}
+        run: |
+          publish=true
+          snapshot=apps/web/public/data/v1/snapshot.json
+          baseline="$RUNNER_TEMP/published.json"
+          baseline_id=""
+          arguments=(--output "$snapshot")
+          if [[ -n "$BASELINE_DIGEST" ]]; then
+            baseline_id=$(uv run --locked --offline nfl-build-snapshot --check "$baseline")
+            arguments+=(--baseline "$baseline")
+          fi
+          if [[ "$RELEASE_MODE" == "app-only" ]]; then
+            mkdir -p "$(dirname "$snapshot")"
+            cp "$baseline" "$snapshot"
+            snapshot_id="$baseline_id"
+          else
+            read -r prior latest < <(python3 .github/scripts/netlify_release.py seasons)
+            uv run --locked --offline nfl-ingest-schedules --season "$prior" --season "$latest"
+            uv run --locked --offline nfl-build-analytics
+            snapshot_id=$(uv run --locked --offline nfl-build-snapshot "${arguments[@]}")
+            if [[ "$RELEASE_MODE" == "refresh" && "$snapshot_id" == "$baseline_id" ]]; then
+              publish=false
+            fi
+          fi
+
+          read -r snapshot_digest _ < <(sha256sum "$snapshot")
+          {
+            printf 'publish=%s\n' "$publish"
+            printf 'snapshot_id=%s\n' "$snapshot_id"
+            printf 'snapshot_digest=%s\n' "$snapshot_digest"
+          } >> "$GITHUB_OUTPUT"
+          {
+            printf '### Dashboard release\n\n'
+            printf -- '- Release mode `%s`\n' "$RELEASE_MODE"
+            printf -- '- Code revision `%s`\n' "$GITHUB_SHA"
+            printf -- '- Previous snapshot `%s`\n' "${baseline_id:-none}"
+            printf -- '- Candidate snapshot `%s`\n' "$snapshot_id"
+            if [[ "$publish" == "false" ]]; then
+              printf -- '- Unchanged snapshot. Skipped build and upload.\n'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        if: steps.snapshot.outputs.publish == 'true'
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - name: Build and smoke-test static export
+        if: steps.snapshot.outputs.publish == 'true'
+        env:
+          EXPECT_SNAPSHOT: "1"
+        run: |
+          npm ci
+          npm run build
+          npm test
+          cmp apps/web/public/data/v1/snapshot.json apps/web/out/data/v1/snapshot.json
+          test -f apps/web/out/_headers
+      - name: Package static release
+        if: steps.snapshot.outputs.publish == 'true'
+        working-directory: apps/web/out
+        run: zip -qr "$RUNNER_TEMP/static-site.zip" .
+      - name: Upload prepared static release
+        id: upload
+        if: steps.snapshot.outputs.publish == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: static-site-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/static-site.zip
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 3
+
+  deploy:
+    name: Promote and verify
+    needs: prepare
+    if: github.ref == 'refs/heads/main' && needs.prepare.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: production
+      url: ${{ vars.NETLIFY_PRODUCTION_URL }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.prepare.outputs.artifact_id }}
+          path: ${{ runner.temp }}
+      - name: Upload and verify production
+        env:
+          NETLIFY_SITE_ID: ${{ vars.NETLIFY_SITE_ID }}
+          NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
+          BASELINE_DIGEST: ${{ needs.prepare.outputs.baseline_digest }}
+          SNAPSHOT_ID: ${{ needs.prepare.outputs.snapshot_id }}
+          SNAPSHOT_DIGEST: ${{ needs.prepare.outputs.snapshot_digest }}
+        run: python3 .github/scripts/netlify_release.py publish "$RUNNER_TEMP/static-site.zip"

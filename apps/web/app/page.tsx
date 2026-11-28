@@ -1,24 +1,23 @@
-import featuredTeams from "./featured-teams.json";
+import Dashboard from "./dashboard";
 
 export default function HomePage() {
   return (
-    <main>
-      <header className="intro">
-        <h1>NFL Performance Analytics</h1>
-        <p>The dashboard will compare NFL teams using regular-season results and scoring trends.</p>
+    <>
+      <a className="skip-link" href="#comparison">Skip to team comparison</a>
+      <header className="masthead">
+        <div className="shell masthead-inner">
+          <div>
+            <h1>NFL Performance Analytics</h1>
+            <p>Compare regular-season records, scoring margins, and trends across the league.</p>
+          </div>
+          <a className="masthead-link" href="#comparison">
+            Compare teams <span aria-hidden="true">↓</span>
+          </a>
+        </div>
       </header>
-      <section aria-labelledby="featured-teams">
-        <h2 id="featured-teams">Featured teams</h2>
-        <ul className="team-grid" role="list">
-          {featuredTeams.map(({ id, name }) => (
-            <li key={id} data-team={id}>
-              <span className="team-code">{id}</span>
-              <strong>{name}</strong>
-            </li>
-          ))}
-        </ul>
-        <p className="data-status">Season results will appear after the first dashboard data release.</p>
-      </section>
-    </main>
+      <main className="shell dashboard-page">
+        <Dashboard />
+      </main>
+    </>
   );
 }

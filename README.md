@@ -1,8 +1,8 @@
 # NFL Performance Analytics
 
-The dashboard will compare NFL teams using regular-season results, scoring trends, and league rankings. It features the Atlanta Falcons and Pittsburgh Steelers by default. The project targets $0/month in infrastructure costs.
+The dashboard compares NFL teams using regular-season results, scoring trends, and league rankings. It features the Atlanta Falcons and Pittsburgh Steelers by default. The project targets $0/month in infrastructure costs.
 
-The repository includes a static Next.js homepage with Atlanta and Pittsburgh defaults, local schedule ingestion and DuckDB analytics, and fixture-based pull request checks. See the [architecture](docs/architecture.md) and [GitHub roadmap](https://github.com/waffy1901/nfl-performance-analytics/issues/1).
+The repository includes schedule ingestion, DuckDB analytics, a versioned JSON snapshot, and a static Next.js dashboard. See the [architecture](docs/architecture.md) and [GitHub roadmap](https://github.com/waffy1901/nfl-performance-analytics/issues/1).
 
 ## Project phases
 
@@ -65,22 +65,24 @@ uv run --locked --offline nfl-build-analytics
 
 The command builds `data/analytics/v1/metrics.duckdb` from every season in the current schedule manifest. Use `--schedule-dir` and `--output-dir` to build from another manifest or write to a separate directory. Open the database read-only to query `team_game`, `team_season`, and `schedule_sources`. [Analytics schemas and metric definitions](contracts/v1/analytics.md)
 
+## Stage dashboard data
+
+Build a snapshot from the local analytics database and the schedule partitions it used. The default output is `apps/web/public/data/v1/snapshot.json`, which Next.js serves in development and copies into the static export.
+
+```sh
+uv run --locked --offline nfl-build-snapshot
+npm run build
+EXPECT_SNAPSHOT=1 npm test
+```
+
+Pull request CI stages a two-season snapshot from a checked-in replay. To reproduce that test setup, run `uv run --locked --offline python tests/pipelines/build_snapshot_fixture.py` before building the site.
+
 ## Static export and Netlify
 
-`npm run build` writes the deployable site to `apps/web/out`. Preview the export with a plain static file server after setting up Python.
+`npm run build` writes `apps/web/out`. Preview it at [localhost:4173](http://localhost:4173).
 
 ```sh
 uv run --locked python -m http.server 4173 --bind 127.0.0.1 --directory apps/web/out
 ```
 
-Open [localhost:4173](http://localhost:4173). For a manual Netlify deploy, upload the prebuilt `apps/web/out` folder. A Netlify build of this foundation can use these monorepo settings. [Manual deploys](https://docs.netlify.com/deploy/create-deploys/#drag-and-drop) · [Monorepo settings](https://docs.netlify.com/build/configure-builds/monorepos/)
-
-| Setting | Value |
-| --- | --- |
-| Base directory | Repository root (leave blank) |
-| Package directory | `apps/web` |
-| Build command | `npm run build` |
-| Publish directory | `apps/web/out` |
-| Build environment variable | `NETLIFY_NEXT_PLUGIN_SKIP=true` |
-
-Production publishing from GitHub Actions is tracked in [issue #5](https://github.com/waffy1901/nfl-performance-analytics/issues/5).
+The **Publish dashboard** workflow uploads the verified export as one Netlify deploy. [Release setup and operation](docs/releases.md)
