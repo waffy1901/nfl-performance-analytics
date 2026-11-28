@@ -19,26 +19,18 @@ flowchart LR
 | Path | Responsibility |
 | --- | --- |
 | `pipelines/` | Source adapter, season partitions, metric SQL, and snapshot generation. |
-| `contracts/v1/` | Local schedule partition contract and the planned shared JSON Schema for the published snapshot. |
+| `contracts/v1/` | Local schedule and analytics contracts and the planned shared JSON Schema for the published snapshot. |
 | `apps/web/` | Next.js App Router static export and dashboard. Stage the snapshot in `public/data/v1/` before building and deploy `apps/web/out`. |
 | `tests/fixtures/` | Small offline fixtures for source parsing, metrics, and the web reader. |
 | `.github/workflows/` | Pull request checks and a separate production release workflow. |
 
-The repository pins Node.js in `.nvmrc` and Python in `.python-version` and tracks the npm and uv lockfiles. Pull request CI replays the schedule fixtures and verifies that the static export renders the Atlanta and Pittsburgh defaults. Keep raw downloads, Parquet, and generated site files in ignored output directories. Production builds will use the staged, validated snapshot.
+The repository pins Node.js in `.nvmrc` and Python in `.python-version` and tracks the npm and uv lockfiles. Pull request CI replays schedule fixtures, reconciles the analytics models, and verifies that the static export renders the Atlanta and Pittsburgh defaults. Keep raw downloads, Parquet, DuckDB databases, and generated site files in ignored output directories. Production builds will use the staged, validated snapshot.
 
 ## Sources and metrics
 
 The ingestion command calls `nflreadpy.load_schedules()` with explicit seasons. It keeps the upstream `game_id` and resolves franchise IDs and display names for the season. Each refresh stages all selected partitions and publishes them with one atomic manifest update. The manifest records the asset URL, retrieval time, and digest of the projected input for each season. [Schedule schema, replay fixtures, and attribution](../contracts/v1/schedules.md)
 
-Build two team-game rows from each schedule row with `game_type = REG` and `status = final`. Use final scores including overtime, count ties separately, and leave missing values explicit.
-
-| Metric | Definition |
-| --- | --- |
-| Record | Wins, losses, and ties based on the final score. |
-| Win percentage | `(wins + 0.5 × ties) / games played`. Null before the first final. |
-| League rank | Rank by win percentage with shared ranks for ties. Teams with zero games played are unranked. |
-| Points and differential | Sum final points for and against. Differential is points for minus points against. |
-| Scoring trend | Trailing mean of points scored and allowed over three completed games in kickoff order. The first two games have null trend values. |
+DuckDB reads the manifest's Parquet partitions and writes team-game results, season records, and source provenance to a local database. Final regular-season scores drive records, rankings, and scoring trends. Season rows also show how many games are still scheduled or unresolved. [Analytics schemas and metric definitions](../contracts/v1/analytics.md)
 
 Weekly team stats, EPA per play, success rate, and player data follow once the initial results pipeline works and the relevant sources have been reviewed.
 

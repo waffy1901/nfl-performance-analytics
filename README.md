@@ -2,7 +2,7 @@
 
 The dashboard will compare NFL teams using regular-season results, scoring trends, and league rankings. It features the Atlanta Falcons and Pittsburgh Steelers by default. The project targets $0/month in infrastructure costs.
 
-The repository includes a static Next.js homepage with Atlanta and Pittsburgh defaults, a local schedule and results pipeline, and fixture-based pull request checks. See the [architecture](docs/architecture.md) and [GitHub roadmap](https://github.com/waffy1901/nfl-performance-analytics/issues/1).
+The repository includes a static Next.js homepage with Atlanta and Pittsburgh defaults, local schedule ingestion and DuckDB analytics, and fixture-based pull request checks. See the [architecture](docs/architecture.md) and [GitHub roadmap](https://github.com/waffy1901/nfl-performance-analytics/issues/1).
 
 ## Project phases
 
@@ -54,6 +54,16 @@ Replay the checked-in schedules without a network connection.
 ```sh
 uv run --locked --offline pytest tests/pipelines/test_schedules.py
 ```
+
+## Build analytics
+
+After ingesting one or more seasons, run the transformation offline.
+
+```sh
+uv run --locked --offline nfl-build-analytics
+```
+
+The command builds `data/analytics/v1/metrics.duckdb` from every season in the current schedule manifest. Use `--schedule-dir` and `--output-dir` to build from another manifest or write to a separate directory. Open the database read-only to query `team_game`, `team_season`, and `schedule_sources`. [Analytics schemas and metric definitions](contracts/v1/analytics.md)
 
 ## Static export and Netlify
 

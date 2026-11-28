@@ -69,11 +69,9 @@ def _digest(frame: pl.DataFrame) -> str:
     return sha256(frame.write_json().encode("utf-8")).hexdigest()
 
 
-def _read_manifest(path: Path) -> ScheduleManifest:
-    try:
-        manifest = json.loads(path.read_text(encoding="utf-8"))
-    except FileNotFoundError:
-        return {"schema_version": SCHEMA_VERSION, "seasons": {}}
+def read_schedule_manifest(path: Path) -> ScheduleManifest:
+    """Read a published schedule manifest and check its version."""
+    manifest = json.loads(path.read_text(encoding="utf-8"))
     if (
         not isinstance(manifest, dict)
         or manifest.get("schema_version") != SCHEMA_VERSION
@@ -104,7 +102,10 @@ def _validate_replacement(
 
 def _ingest_locked(seasons: list[int], output_dir: Path) -> ScheduleManifest:
     manifest_path = output_dir / "manifest.json"
-    manifest = _read_manifest(manifest_path)
+    try:
+        manifest = read_schedule_manifest(manifest_path)
+    except FileNotFoundError:
+        manifest = {"schema_version": SCHEMA_VERSION, "seasons": {}}
     source = _fetch_schedules(seasons)
     retrieved_at = datetime.now(UTC)
     rows = project_schedule_fields(source)
