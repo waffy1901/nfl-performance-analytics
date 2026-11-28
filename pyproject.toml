@@ -4,11 +4,13 @@ version = "0.1.0"
 description = "Data pipelines for NFL Performance Analytics"
 requires-python = ">=3.14,<3.15"
 dependencies = [
+    "duckdb>=1.5,<2",
     "nflreadpy==0.1.5",
     "polars>=1.38,<2",
 ]
 
 [project.scripts]
+nfl-build-analytics = "nfl_analytics.analytics:main"
 nfl-ingest-schedules = "nfl_analytics.schedule_ingest:main"
 
 [build-system]
