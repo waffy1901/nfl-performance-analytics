@@ -1,3 +1,10 @@
 /data/v1/snapshot.json
   Cache-Control: public, no-cache
   Netlify-CDN-Cache-Control: no-cache
+
+/data/v1/history.json
+  Cache-Control: public, no-cache
+  Netlify-CDN-Cache-Control: no-cache
+
+/data/v1/history/*
+  Cache-Control: public, max-age=31536000, immutable

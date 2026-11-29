@@ -135,6 +135,12 @@ a {
   outline-color: #d6efae;
 }
 
+.masthead-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+}
+
 .dashboard-page {
   padding-block: clamp(1.75rem, 4vw, 3rem) 3rem;
 }
@@ -627,6 +633,49 @@ h2 {
 
 .score-table thead {
   background: #f4f6f0;
+}
+
+.history-table {
+  border: 1px solid var(--line);
+  border-radius: 0.65rem;
+  background: var(--surface);
+}
+
+.history-table th,
+.history-table td {
+  padding: 0.65rem clamp(0.45rem, 1.5vw, 0.9rem);
+  white-space: normal;
+}
+
+.history-table tbody tr:last-child > * {
+  border-block-end: 0;
+}
+
+.history-scores {
+  display: block;
+  color: var(--muted);
+}
+
+.history-weeks {
+  margin-block-start: 0.85rem;
+  padding-block-start: 0.7rem;
+  border-block-start: 1px solid var(--line);
+}
+
+.history-weeks summary {
+  width: fit-content;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.history-weeks th,
+.history-weeks td {
+  white-space: nowrap;
+}
+
+.history-help {
+  margin: 0.5rem 0 1rem;
+  color: var(--muted);
 }
 
 .data-source {

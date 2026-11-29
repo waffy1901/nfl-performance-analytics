@@ -20,6 +20,12 @@ SITE_ID = "aeb93ce7-252c-45e8-9fd4-82f5d3af89b6"
 SITE_PATH = f"sites/{SITE_ID}"
 PREVIOUS = b'{"snapshot_id":"previous"}'
 CANDIDATE = b'{"snapshot_id":"candidate"}'
+HISTORICAL_SEASON = b'{"season":2025}'
+HISTORICAL_CHECKSUM = sha256(HISTORICAL_SEASON).hexdigest()
+HISTORICAL_FILE = f"data/v1/history/2025-{HISTORICAL_CHECKSUM}.json"
+HISTORY_INDEX = json.dumps(
+    {"seasons": [{"season": 2025, "sha256": HISTORICAL_CHECKSUM}]}
+).encode()
 
 
 def test_release_window_rolls_over_in_eastern_time():
@@ -63,7 +69,15 @@ def test_baseline_fetch_respects_release_mode(monkeypatch, tmp_path, mode, body,
 
 
 @pytest.mark.parametrize(
-    "scenario", ["verified", "moved baseline", "moved main", "upload failure"]
+    "scenario",
+    [
+        "verified",
+        "moved baseline",
+        "moved history",
+        "moved main",
+        "upload failure",
+        "changed archive",
+    ],
 )
 def test_upload_requires_current_main_and_baseline(monkeypatch, tmp_path, scenario):
     package = tmp_path / "static-site.zip"
@@ -78,6 +92,11 @@ def test_upload_requires_current_main_and_baseline(monkeypatch, tmp_path, scenar
     with ZipFile(package, "w") as archive:
         archive.writestr("index.html", "<title>Analytics</title>")
         archive.writestr(release.SNAPSHOT_PATH, CANDIDATE)
+        archive.writestr(release.HISTORY_PATH, HISTORY_INDEX)
+        archive.writestr(
+            HISTORICAL_FILE,
+            b"changed" if scenario == "changed archive" else HISTORICAL_SEASON,
+        )
 
     settings = {
         "NETLIFY_PRODUCTION_URL": ORIGIN,
@@ -85,6 +104,8 @@ def test_upload_requires_current_main_and_baseline(monkeypatch, tmp_path, scenar
         "SNAPSHOT_DIGEST": sha256(CANDIDATE).hexdigest(),
         "SNAPSHOT_ID": json.loads(CANDIDATE)["snapshot_id"],
         "BASELINE_DIGEST": sha256(PREVIOUS).hexdigest(),
+        "HISTORY_DIGEST": sha256(HISTORY_INDEX).hexdigest(),
+        "HISTORY_BASELINE_DIGEST": "",
         "GITHUB_RUN_ID": "12",
         "GITHUB_RUN_ATTEMPT": "1",
         "GITHUB_STEP_SUMMARY": str(summary),
@@ -114,8 +135,18 @@ def test_upload_requires_current_main_and_baseline(monkeypatch, tmp_path, scenar
         if scenario == "moved main":
             raise ValueError("revision is no longer current")
 
+    def live_asset(origin, path):
+        assert origin == ORIGIN
+        if path == release.HISTORY_PATH:
+            return (
+                HISTORY_INDEX if uploads or scenario == "moved history" else None
+            ), "public, no-cache"
+        assert path == HISTORICAL_FILE and uploads
+        return HISTORICAL_SEASON, "public, immutable"
+
     monkeypatch.setattr(release, "netlify_request", api)
     monkeypatch.setattr(release, "live_snapshot", live_snapshot)
+    monkeypatch.setattr(release, "live_asset", live_asset)
     monkeypatch.setattr(release, "verify_main", verify_main)
 
     if scenario == "verified":
@@ -124,11 +155,15 @@ def test_upload_requires_current_main_and_baseline(monkeypatch, tmp_path, scenar
         assert "previous-deploy" in message
         assert "candidate-deploy" in message
         assert "Verified snapshot" in message
-    elif scenario == "moved baseline":
-        with pytest.raises(ValueError, match="snapshot changed"):
+        assert sha256(HISTORY_INDEX).hexdigest() in message
+    elif scenario in {"moved baseline", "moved history"}:
+        with pytest.raises(ValueError, match="Production data changed"):
             release.publish(package)
     elif scenario == "moved main":
         with pytest.raises(ValueError, match="revision is no longer current"):
+            release.publish(package)
+    elif scenario == "changed archive":
+        with pytest.raises(ValueError, match="changed season file"):
             release.publish(package)
     else:
         with pytest.raises(ValueError, match="Check Netlify and the public snapshot"):
@@ -141,3 +176,33 @@ def test_upload_requires_current_main_and_baseline(monkeypatch, tmp_path, scenar
         ]
     else:
         assert not uploads
+
+
+@pytest.mark.parametrize("available", [True, False])
+def test_fetch_history_baseline_checks_all_public_files(
+    monkeypatch, tmp_path, available
+):
+    destination = tmp_path / "old" / "history.json"
+    outputs = tmp_path / "outputs"
+    monkeypatch.setenv("NETLIFY_PRODUCTION_URL", ORIGIN)
+    monkeypatch.setenv("GITHUB_OUTPUT", str(outputs))
+
+    def live_asset(origin, path):
+        assert origin == ORIGIN
+        if path == release.HISTORY_PATH:
+            return HISTORY_INDEX, "no-cache"
+        assert path == HISTORICAL_FILE
+        return HISTORICAL_SEASON if available else None, "immutable"
+
+    monkeypatch.setattr(release, "live_asset", live_asset)
+    if available:
+        release.fetch_history_baseline(destination)
+        assert destination.read_bytes() == HISTORY_INDEX
+        assert (
+            destination.parent / HISTORICAL_FILE.removeprefix("data/v1/")
+        ).read_bytes() == HISTORICAL_SEASON
+        assert sha256(HISTORY_INDEX).hexdigest() in outputs.read_text()
+    else:
+        with pytest.raises(ValueError, match="Missing or changed live archive file"):
+            release.fetch_history_baseline(destination)
+        assert not destination.exists()

@@ -9,6 +9,9 @@ Dispatch the workflow on `main` with one of these modes.
 | `bootstrap` | The first release. The production snapshot URL must return HTTP 404. |
 | `refresh` | Ingest and validate the latest two regular seasons. The window rolls over September 1 Eastern time. An identical snapshot ID skips the build and upload. |
 | `app-only` | Publish app changes with the exact verified snapshot already on the site. |
+| `history` | Build the 2016–2025 archive and publish it with the current two-season snapshot. An identical history index skips deployment. |
+
+Once the archive is live, `refresh` and `app-only` carry forward its verified index and season files. The upload and production readback verify the snapshot, archive index, and every referenced season. Save the archive index SHA-256 with the snapshot and deploy IDs for restore verification. [Historical backfill](historical-backfill.md)
 
 The workflow validates the data and smoke-tests the export before requesting Netlify credentials. It rechecks `main` and the live snapshot immediately before uploading the ZIP. A successful run confirms that Netlify published the submitted deploy and that the stable URL serves the verified snapshot with revalidation enabled.
 

@@ -1,0 +1,38 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "required": ["schema_version", "seasons"],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": { "const": 1 },
+    "seasons": {
+      "type": "array", "minItems": 1, "maxItems": 10,
+      "items": {
+        "type": "object",
+        "required": ["season", "sha256", "teams"],
+        "additionalProperties": false,
+        "properties": {
+          "season": { "type": "integer", "minimum": 1999, "maximum": 9998 },
+          "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+          "teams": {
+            "type": "array", "minItems": 31, "maxItems": 32,
+            "items": {
+              "type": "object",
+              "required": ["franchise_id", "team_name", "wins", "losses", "ties", "points_for", "points_against"],
+              "additionalProperties": false,
+              "properties": {
+                "franchise_id": { "type": "string", "pattern": "^[A-Z]{2,3}$" },
+                "team_name": { "type": "string", "minLength": 1, "maxLength": 80 },
+                "wins": { "type": "integer", "minimum": 0 },
+                "losses": { "type": "integer", "minimum": 0 },
+                "ties": { "type": "integer", "minimum": 0 },
+                "points_for": { "type": "integer", "minimum": 0 },
+                "points_against": { "type": "integer", "minimum": 0 }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

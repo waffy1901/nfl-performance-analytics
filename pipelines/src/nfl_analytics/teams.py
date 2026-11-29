@@ -53,6 +53,14 @@ _RELOCATIONS = (
 )
 
 
+def franchise_ids_by_code() -> dict[str, str]:
+    """Map both original and standardized nflverse codes to one franchise ID."""
+    return {
+        **{code: code for code in _CURRENT_TEAMS},
+        **{old_code: franchise for _, franchise, old_code, _ in _RELOCATIONS},
+    }
+
+
 def teams_for_season(season: int) -> dict[str, Team]:
     """Return the teams by their schedule code for an NFL season."""
     if season < FIRST_SEASON:

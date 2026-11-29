@@ -32,11 +32,11 @@ The ingestion command calls `nflreadpy.load_schedules()` with explicit seasons. 
 
 DuckDB reads the manifest's Parquet partitions and writes team-game results, season records, and source provenance to a local database. Final regular-season scores drive records, rankings, and scoring trends. Season rows also show how many games are still scheduled or unresolved. [Analytics schemas and metric definitions](../contracts/v1/analytics.md)
 
-Weekly team stats, EPA per play, success rate, and player data follow once the initial results pipeline works and the relevant sources have been reviewed.
+The historical backfill joins weekly player and team stats and play-by-play data to final regular-season games. Each completed season commits a checksummed checkpoint with source lineage and player and team Parquet tables. The archive loads a compact team-history index and the selected season's offensive metrics and leaderboards. [Historical backfill](historical-backfill.md)
 
 ## Snapshot contract
 
-Serve `/data/v1/snapshot.json` as one revalidated HTTP resource so the app reads results and their provenance together. Start with a 128 KiB gzip ceiling for the two-season payload. Include `schema_version`, `snapshot_id`, `generated_at`, a metric-definition version, source URL and revision, attribution and license, and per-season results coverage and metrics. Keep the v1 endpoint compatible across app deploys. Revisit season-level files when historical coverage approaches the payload ceiling.
+Serve `/data/v1/snapshot.json` as one revalidated HTTP resource so the app reads results and their provenance together. The two-season payload has a 128 KiB gzip ceiling. The archive at `/history/` uses a 16 KiB gzip index and one content-addressed season file at a time, with a 24 KiB gzip ceiling per file.
 
 The same schema governs the Python publisher and the TypeScript reader. The publisher checks unique keys, expected team and season coverage, and aggregate reconciliation. It compares overlapping seasons with production to catch dropped games and lost final scores. The web reader shows an unavailable state for failed or unsupported payloads. [Snapshot JSON Schema](../contracts/v1/snapshot.schema.json)
 

@@ -11,6 +11,7 @@ dependencies = [
 ]
 
 [project.scripts]
+nfl-backfill-history = "nfl_analytics.history:main"
 nfl-build-snapshot = "nfl_analytics.snapshot:main"
 nfl-build-analytics = "nfl_analytics.analytics:main"
 nfl-ingest-schedules = "nfl_analytics.schedule_ingest:main"

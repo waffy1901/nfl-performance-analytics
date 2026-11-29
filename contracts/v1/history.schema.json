@@ -1,0 +1,109 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$ref": "#/definitions/season",
+  "definitions": {
+    "franchise": { "type": "string", "pattern": "^[A-Z]{2,3}$" },
+    "source": {
+      "type": "object",
+      "required": ["url", "sha256"],
+      "additionalProperties": false,
+      "properties": {
+        "url": {
+          "type": "string",
+          "pattern": "^https://github[.]com/nflverse/nflverse-data/releases/download/[a-z_]+/[a-zA-Z0-9_]+[.]parquet$"
+        },
+        "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+      }
+    },
+    "week": {
+      "type": "object",
+      "required": ["week", "opponent_franchise_id", "passing_yards", "rushing_yards", "epa_per_play", "success_rate", "eligible_plays", "rated_plays"],
+      "additionalProperties": false,
+      "properties": {
+        "week": { "type": "integer", "minimum": 1, "maximum": 18 },
+        "opponent_franchise_id": { "$ref": "#/definitions/franchise" },
+        "passing_yards": { "type": ["integer", "null"] },
+        "rushing_yards": { "type": ["integer", "null"] },
+        "epa_per_play": { "type": ["number", "null"] },
+        "success_rate": { "type": ["number", "null"], "minimum": 0, "maximum": 1 },
+        "eligible_plays": { "type": "integer", "minimum": 1 },
+        "rated_plays": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "team": {
+      "type": "object",
+      "required": ["franchise_id", "team_name", "wins", "losses", "ties", "points_for", "points_against", "passing_yards", "rushing_yards", "epa_per_play", "success_rate", "eligible_plays", "rated_plays", "weeks"],
+      "additionalProperties": false,
+      "properties": {
+        "franchise_id": { "$ref": "#/definitions/franchise" },
+        "team_name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "wins": { "type": "integer", "minimum": 0 },
+        "losses": { "type": "integer", "minimum": 0 },
+        "ties": { "type": "integer", "minimum": 0 },
+        "points_for": { "type": "integer", "minimum": 0 },
+        "points_against": { "type": "integer", "minimum": 0 },
+        "passing_yards": { "type": ["integer", "null"] },
+        "rushing_yards": { "type": ["integer", "null"] },
+        "epa_per_play": { "type": ["number", "null"] },
+        "success_rate": { "type": ["number", "null"], "minimum": 0, "maximum": 1 },
+        "eligible_plays": { "type": "integer", "minimum": 1 },
+        "rated_plays": { "type": "integer", "minimum": 0 },
+        "weeks": {
+          "type": "array", "minItems": 16, "maxItems": 17,
+          "items": { "$ref": "#/definitions/week" }
+        }
+      }
+    },
+    "leaderboard": {
+      "type": "array", "maxItems": 10,
+      "items": {
+        "type": "object",
+        "required": ["player_id", "player_name", "franchise_ids", "yards"],
+        "additionalProperties": false,
+        "properties": {
+          "player_id": { "type": "string", "pattern": "^00-[0-9]{7}$" },
+          "player_name": { "type": "string", "minLength": 1, "maxLength": 100 },
+          "franchise_ids": {
+            "type": "array", "minItems": 1, "uniqueItems": true,
+            "items": { "$ref": "#/definitions/franchise" }
+          },
+          "yards": { "type": "integer" }
+        }
+      }
+    },
+    "season": {
+      "type": "object",
+      "required": ["schema_version", "season", "sources", "teams", "leaderboards"],
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": { "const": 1 },
+        "season": { "type": "integer", "minimum": 1999, "maximum": 9998 },
+        "sources": {
+          "type": "object",
+          "required": ["schedules", "players", "team_stats", "play_by_play"],
+          "additionalProperties": false,
+          "properties": {
+            "schedules": { "$ref": "#/definitions/source" },
+            "players": { "$ref": "#/definitions/source" },
+            "team_stats": { "$ref": "#/definitions/source" },
+            "play_by_play": { "$ref": "#/definitions/source" }
+          }
+        },
+        "teams": {
+          "type": "array", "minItems": 31, "maxItems": 32,
+          "items": { "$ref": "#/definitions/team" }
+        },
+        "leaderboards": {
+          "type": "object",
+          "required": ["passing_yards", "rushing_yards", "receiving_yards"],
+          "additionalProperties": false,
+          "properties": {
+            "passing_yards": { "$ref": "#/definitions/leaderboard" },
+            "rushing_yards": { "$ref": "#/definitions/leaderboard" },
+            "receiving_yards": { "$ref": "#/definitions/leaderboard" }
+          }
+        }
+      }
+    }
+  }
+}

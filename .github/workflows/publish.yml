@@ -12,6 +12,7 @@ on:
           - refresh
           - bootstrap
           - app-only
+          - history
 
 permissions:
   contents: read
@@ -37,6 +38,8 @@ jobs:
       snapshot_id: ${{ steps.snapshot.outputs.snapshot_id }}
       snapshot_digest: ${{ steps.snapshot.outputs.snapshot_digest }}
       baseline_digest: ${{ steps.baseline.outputs.digest }}
+      history_baseline_digest: ${{ steps.history_baseline.outputs.digest }}
+      history_digest: ${{ steps.snapshot.outputs.history_digest }}
       artifact_id: ${{ steps.upload.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -46,6 +49,9 @@ jobs:
       - name: Fetch the live snapshot
         id: baseline
         run: python3 .github/scripts/netlify_release.py baseline "$RUNNER_TEMP/published.json"
+      - name: Fetch the live archive
+        id: history_baseline
+        run: python3 .github/scripts/netlify_release.py history-baseline "$RUNNER_TEMP/history-baseline/history.json"
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           version: "0.13.10"
@@ -54,6 +60,7 @@ jobs:
         id: snapshot
         env:
           BASELINE_DIGEST: ${{ steps.baseline.outputs.digest }}
+          HISTORY_BASELINE_DIGEST: ${{ steps.history_baseline.outputs.digest }}
         run: |
           publish=true
           snapshot=apps/web/public/data/v1/snapshot.json
@@ -64,7 +71,7 @@ jobs:
             baseline_id=$(uv run --locked --offline nfl-build-snapshot --check "$baseline")
             arguments+=(--baseline "$baseline")
           fi
-          if [[ "$RELEASE_MODE" == "app-only" ]]; then
+          if [[ "$RELEASE_MODE" == "app-only" || "$RELEASE_MODE" == "history" ]]; then
             mkdir -p "$(dirname "$snapshot")"
             cp "$baseline" "$snapshot"
             snapshot_id="$baseline_id"
@@ -78,11 +85,31 @@ jobs:
             fi
           fi
 
+          archive=apps/web/public/data/v1/history.json
+          history_baseline="$RUNNER_TEMP/history-baseline"
+          history_digest=""
+          if [[ "$RELEASE_MODE" == "history" ]]; then
+            history_args=(--output "$archive")
+            if [[ -n "$HISTORY_BASELINE_DIGEST" ]]; then
+              history_args+=(--baseline "$history_baseline/history.json")
+            fi
+            uv run --locked --offline nfl-backfill-history "${history_args[@]}"
+            read -r history_digest _ < <(sha256sum "$archive")
+            if [[ "$history_digest" == "$HISTORY_BASELINE_DIGEST" ]]; then
+              publish=false
+            fi
+          elif [[ -n "$HISTORY_BASELINE_DIGEST" ]]; then
+            uv run --locked --offline nfl-backfill-history --check "$history_baseline/history.json"
+            cp -r "$history_baseline/." "$(dirname "$archive")"
+            history_digest="$HISTORY_BASELINE_DIGEST"
+          fi
+
           read -r snapshot_digest _ < <(sha256sum "$snapshot")
           {
             printf 'publish=%s\n' "$publish"
             printf 'snapshot_id=%s\n' "$snapshot_id"
             printf 'snapshot_digest=%s\n' "$snapshot_digest"
+            printf 'history_digest=%s\n' "$history_digest"
           } >> "$GITHUB_OUTPUT"
           {
             printf '### Dashboard release\n\n'
@@ -90,8 +117,9 @@ jobs:
             printf -- '- Code revision `%s`\n' "$GITHUB_SHA"
             printf -- '- Previous snapshot `%s`\n' "${baseline_id:-none}"
             printf -- '- Candidate snapshot `%s`\n' "$snapshot_id"
+            printf -- '- Candidate history index `%s`\n' "${history_digest:-none}"
             if [[ "$publish" == "false" ]]; then
-              printf -- '- Unchanged snapshot. Skipped build and upload.\n'
+              printf -- '- Unchanged release data. Skipped build and upload.\n'
             fi
           } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -103,11 +131,15 @@ jobs:
         if: steps.snapshot.outputs.publish == 'true'
         env:
           EXPECT_SNAPSHOT: "1"
+          EXPECT_HISTORY: ${{ steps.snapshot.outputs.history_digest != '' && '1' || '0' }}
         run: |
           npm ci
           npm run build
           npm test
           cmp apps/web/public/data/v1/snapshot.json apps/web/out/data/v1/snapshot.json
+          if [[ "$EXPECT_HISTORY" == "1" ]]; then
+            uv run --locked --offline nfl-backfill-history --check apps/web/out/data/v1/history.json
+          fi
           test -f apps/web/out/_headers
       - name: Package static release
         if: steps.snapshot.outputs.publish == 'true'
@@ -146,6 +178,8 @@ jobs:
           NETLIFY_SITE_ID: ${{ vars.NETLIFY_SITE_ID }}
           NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
           BASELINE_DIGEST: ${{ needs.prepare.outputs.baseline_digest }}
+          HISTORY_BASELINE_DIGEST: ${{ needs.prepare.outputs.history_baseline_digest }}
+          HISTORY_DIGEST: ${{ needs.prepare.outputs.history_digest }}
           SNAPSHOT_ID: ${{ needs.prepare.outputs.snapshot_id }}
           SNAPSHOT_DIGEST: ${{ needs.prepare.outputs.snapshot_digest }}
         run: python3 .github/scripts/netlify_release.py publish "$RUNNER_TEMP/static-site.zip"

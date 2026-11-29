@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { readFile, stat } from "node:fs/promises";
 import { test } from "node:test";
 import featuredTeams from "../app/featured-teams.json" with { type: "json" };
+import { HISTORY_PATH, historySeasonPath, readHistoryIndex, readHistorySeason } from "../lib/history.ts";
 import { readSnapshot, SNAPSHOT_PATH } from "../lib/snapshot.ts";
 
 const exportDirectory = new URL("../out/", import.meta.url);
@@ -45,5 +47,24 @@ test("the static export serves a v1 snapshot readable by the dashboard", async (
     for (const { id } of featuredTeams) {
       assert.ok(season.teams.some(({ franchise_id }) => franchise_id === id), `${id} missing for ${season.season}`);
     }
+  }
+});
+
+test("the historical page exports the index and every addressable season", async (context) => {
+  const page = await readFile(new URL("history/index.html", exportDirectory), "utf8");
+  assert.match(page, /<h1>Historical NFL stats<\/h1>/);
+  const staged = new URL(`../public${HISTORY_PATH}`, exportDirectory);
+  if (!(await stat(staged, { throwIfNoEntry: false })) && process.env.EXPECT_HISTORY !== "1") {
+    context.skip("No archive staged for this build");
+    return;
+  }
+  const content = await readFile(new URL(HISTORY_PATH.slice(1), exportDirectory), "utf8");
+  assert.equal(content, await readFile(staged, "utf8"));
+  for (const entry of readHistoryIndex(JSON.parse(content)).seasons) {
+    const payload = await readFile(new URL(historySeasonPath(entry).slice(1), exportDirectory));
+    assert.equal(createHash("sha256").update(payload).digest("hex"), entry.sha256);
+    const season = readHistorySeason(JSON.parse(payload.toString("utf8")), entry.season);
+    assert.equal(season.teams.length, entry.teams.length);
+    assert.throws(() => readHistorySeason(season, entry.season + 1), /Unsupported historical season/);
   }
 });
