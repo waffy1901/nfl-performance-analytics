@@ -1,0 +1,40 @@
+name: Benchmark historical player and team stats
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - .github/workflows/benchmark-history.yml
+      - pipelines/src/nfl_analytics/history*.py
+      - contracts/v1/history*.json
+      - pyproject.toml
+      - uv.lock
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: "0.13.10"
+      - run: uv sync --locked
+      - name: Measure a cold build and checkpoint resume
+        shell: bash
+        run: |
+          checkpoints="$RUNNER_TEMP/history-checkpoints"
+          for pass in cold resumed; do
+            printf '\n## %s\n\n' "$pass" >> "$GITHUB_STEP_SUMMARY"
+            /usr/bin/time -f 'Peak RSS %M KiB.' -a -o "$GITHUB_STEP_SUMMARY" \
+              uv run --locked --offline nfl-backfill-history \
+              --output-dir "$checkpoints" --output "$RUNNER_TEMP/$pass/history.json"
+          done
+          diff -qr "$RUNNER_TEMP/cold" "$RUNNER_TEMP/resumed"
+          printf '\nCold and resumed archives are byte-identical.\n' >> "$GITHUB_STEP_SUMMARY"

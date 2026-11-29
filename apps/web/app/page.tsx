@@ -1,3 +1,4 @@
+import Link from "next/link";
 import Dashboard from "./dashboard";
 
 export default function HomePage() {
@@ -10,9 +11,14 @@ export default function HomePage() {
             <h1>NFL Performance Analytics</h1>
             <p>Compare regular-season records, scoring margins, and trends across the league.</p>
           </div>
-          <a className="masthead-link" href="#comparison">
-            Compare teams <span aria-hidden="true">↓</span>
-          </a>
+          <nav className="masthead-nav" aria-label="Dashboard">
+            <a className="masthead-link" href="#comparison">
+              Compare teams <span aria-hidden="true">↓</span>
+            </a>
+            <Link className="masthead-link" href="/history/" prefetch={false}>
+              Historical stats
+            </Link>
+          </nav>
         </div>
       </header>
       <main className="shell dashboard-page">

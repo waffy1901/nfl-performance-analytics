@@ -2,6 +2,8 @@
 
 The dashboard compares NFL teams using regular-season results, scoring trends, and league rankings. It features the Atlanta Falcons and Pittsburgh Steelers by default. The project targets $0/month in infrastructure costs.
 
+The historical archive compares ten completed seasons and shows weekly offense and player yardage leaders.
+
 The repository includes schedule ingestion, DuckDB analytics, a versioned JSON snapshot, and a static Next.js dashboard. See the [architecture](docs/architecture.md) and [GitHub roadmap](https://github.com/waffy1901/nfl-performance-analytics/issues/1).
 
 ## Project phases
@@ -88,6 +90,8 @@ npm run test:browser
 The browser tests start a local server for `apps/web/out` and use the replay snapshot.
 
 ## Static export and Netlify
+
+Stage the historical archive locally with `uv run --locked --offline nfl-backfill-history`. Its ten-season build can resume from local checkpoints. [Historical backfill and metric definitions](docs/historical-backfill.md)
 
 `npm run build` writes `apps/web/out`. Preview it at [localhost:4173](http://localhost:4173).
 

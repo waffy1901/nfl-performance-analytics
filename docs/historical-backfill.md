@@ -1,0 +1,45 @@
+# Historical NFL backfill
+
+The first archive covers the 2016–2025 regular seasons. It compares records and scoring totals across seasons, shows weekly team offense, and ranks players by passing, rushing, and receiving yards.
+
+## Build and resume
+
+From the repository root, with the pinned Python dependencies installed:
+
+```sh
+uv run --locked --offline nfl-backfill-history
+uv run --locked --offline nfl-backfill-history --check apps/web/public/data/v1/history.json
+```
+
+Run the same command after a failure. Each successful season commits a manifest under `data/history/v1/season=<year>/`. The manifest points to immutable, checksummed artifacts and records each upstream URL, SHA-256, byte count, and read time. A resume verifies those files and skips fetching completed seasons. If a checkpoint fails its checksum, rebuild it in a fresh `--output-dir`.
+
+Use `--refresh` to recheck upstream corrections. For a single season, pass `--season 2025 --refresh --output data/history/refresh/history.json`, then run the default command to stage all ten seasons from their checkpoints. An unchanged source digest reuses the completed revision. A failed season leaves its last committed revision readable and prevents the public index from advancing.
+
+Use `--source-dir` to replay a saved `games.parquet`, `stats_player_week_<year>.parquet`, `stats_team_week_<year>.parquet`, and `play_by_play_<year>.parquet` without upstream access. Compare the source hashes with the saved manifests to reproduce a particular revision.
+
+## Models and metrics
+
+| Table | Key | Definition |
+|---|---|---|
+| `player_game.parquet` | `game_id`, `player_id` | Passing, rushing, and receiving yards plus attempts, carries, and receptions. |
+| `player_season.parquet` | `season`, `player_id` | Totals and distinct franchise IDs across all of a player's games with a stat row. Any missing game stat makes its season total unavailable. |
+| `team_game.parquet` | `game_id`, `franchise_id` | Schedule results, gross passing yards, rushing yards, and offensive efficiency. |
+| `team_season.parquet` | `season`, `franchise_id` | The dashboard's standings and weighted offensive totals. |
+
+Player IDs use nflverse's GSIS IDs. The pipeline drops unidentified rows with no production in the tracked fields and rejects unidentified rows with recorded production. Franchise IDs stay stable across relocation. The source team-game keys must match the final regular-season schedule. The 2022 slate has 271 finals following the Buffalo–Cincinnati cancellation. Leaderboards take the top ten complete totals with a positive attempt, carry, or reception count, with equal yardage ordered by GSIS ID.
+
+| Metric | Coverage and definition |
+|---|---|
+| Weekly passing and rushing yards | Use nflverse's weekly team stats. Every final game has both team rows across 2016–2025. An unavailable statistic is `null`. |
+| EPA per play | Average nflfastR expected points added for plays labeled pass or run on downs 1–4 with finite EPA. Passes include sacks and runs include scrambles. |
+| Success rate | Share of those rated plays with EPA above zero. Season values weight each rated play equally. Both metrics are unavailable when no play has finite EPA. The archive shows rated and eligible play counts. |
+
+The reviewed nflverse schedules, weekly player and team stats, and play-by-play releases use CC BY 4.0. Credit Lee Sharpe’s nfldata and nflverse for schedules, and nflverse and nflfastR for stats and play-by-play. The archive contains normalized and aggregated data. [nflverse license](https://github.com/nflverse/nflverse-data/blob/main/LICENSE.md) · [Player stats](https://github.com/nflverse/nflverse-data/releases/tag/stats_player) · [Team stats](https://github.com/nflverse/nflverse-data/releases/tag/stats_team) · [Play-by-play](https://github.com/nflverse/nflverse-data/releases/tag/pbp) · [nflfastR fields](https://nflfastr.com/reference/fast_scraper.html)
+
+## Publication and performance
+
+`/data/v1/history.json` contains season summaries and SHA-256 references to `/data/v1/history/<year>-<sha256>.json`. The referenced file contains the season's weekly stats, leaderboards, and source hashes. The schedule hash covers the selected season's projected rows. The checkpoint also retains the full asset hash. The main dashboard keeps its current snapshot endpoint. The history page fetches the index and one season at a time. [Index schema](../contracts/v1/history-index.schema.json) · [Season schema](../contracts/v1/history.schema.json) · [Release modes](releases.md)
+
+On November 28, 2026, a local cold run from the public feeds processed 174,201 player-game rows, 19,521 player-season rows, and 5,278 team-game rows. It read 225,918,262 bytes in 33.74 s wall time and 4.67 s CPU time, producing 1,832,361 bytes of Parquet. The resume used zero upstream bytes, took 0.28 s, and produced byte-identical JSON. The sources contained 175 unidentified player rows without tracked production and one unrated play in 2019.
+
+The index used 5,135 gzip bytes against a 16 KiB budget. Season files used 12,807–13,535 gzip bytes each against a 24 KiB budget. The Actions benchmark records cold and resumed wall time, CPU time, peak memory, coverage, and payload sizes on standard public Ubuntu runners. Standard runner compute for public repositories is free. [Benchmark workflow](https://github.com/waffy1901/nfl-performance-analytics/actions/workflows/benchmark-history.yml) · [GitHub Actions billing](https://docs.github.com/en/actions/concepts/billing-and-usage)
