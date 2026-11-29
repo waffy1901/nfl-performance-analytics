@@ -39,6 +39,8 @@ jobs:
         env:
           EXPECT_SNAPSHOT: "1"
           EXPECT_HISTORY: "1"
+      - name: Enforce static export budgets
+        run: uv run --locked --offline python .github/scripts/prepare_release.py check-export apps/web/out
       - name: Install Chromium for browser tests
         run: npm exec --workspace apps/web -- playwright install --with-deps --only-shell chromium
       - run: npm run test:browser

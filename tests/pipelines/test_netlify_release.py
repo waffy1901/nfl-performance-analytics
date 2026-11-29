@@ -2,9 +2,12 @@
 
 import json
 from datetime import UTC, datetime
+from email.message import Message
 from hashlib import sha256
 from importlib.util import module_from_spec, spec_from_file_location
+from io import BytesIO
 from pathlib import Path
+from urllib.error import HTTPError
 from zipfile import ZipFile
 
 import pytest
@@ -20,6 +23,9 @@ SITE_ID = "aeb93ce7-252c-45e8-9fd4-82f5d3af89b6"
 SITE_PATH = f"sites/{SITE_ID}"
 PREVIOUS = b'{"snapshot_id":"previous"}'
 CANDIDATE = b'{"snapshot_id":"candidate"}'
+HOMEPAGE = (
+    b'<title>Analytics</title><script src="/_next/static/chunks/app.js"></script>'
+)
 HISTORICAL_SEASON = b'{"season":2025}'
 HISTORICAL_CHECKSUM = sha256(HISTORICAL_SEASON).hexdigest()
 HISTORICAL_FILE = f"data/v1/history/2025-{HISTORICAL_CHECKSUM}.json"
@@ -34,6 +40,35 @@ def test_release_window_rolls_over_in_eastern_time():
         2025,
     )
     assert release.release_seasons(datetime(2026, 9, 1, 4, tzinfo=UTC)) == (2025, 2026)
+
+
+def test_live_reads_retry_transient_failures_up_to_three_times(monkeypatch):
+    attempts, waits = [], []
+
+    def open_url(url, **kwargs):
+        attempts.append(url)
+        raise HTTPError(url, 503, "Unavailable", Message(), BytesIO())
+
+    monkeypatch.setattr(release, "open_url", open_url)
+    monkeypatch.setattr(release, "sleep", waits.append)
+    with pytest.raises(HTTPError, match="503"):
+        release.live_snapshot(ORIGIN)
+    assert attempts == [f"{ORIGIN}/{release.SNAPSHOT_PATH}"] * 3
+    assert waits == [1, 2]
+
+
+def test_ambiguous_upload_is_never_retried(monkeypatch):
+    uploads = []
+
+    def open_url(url, *, data, **kwargs):
+        uploads.append(data)
+        raise TimeoutError("connection timed out")
+
+    monkeypatch.setattr(release, "open_url", open_url)
+    monkeypatch.setattr(release, "sleep", lambda _: pytest.fail("Unexpected retry"))
+    with pytest.raises(TimeoutError):
+        release.read_url(f"{release.NETLIFY_API}/{SITE_PATH}/deploys", data=b"ZIP")
+    assert uploads == [b"ZIP"]
 
 
 @pytest.mark.parametrize(
@@ -77,6 +112,7 @@ def test_baseline_fetch_respects_release_mode(monkeypatch, tmp_path, mode, body,
         "moved main",
         "upload failure",
         "changed archive",
+        "wrong homepage",
     ],
 )
 def test_upload_requires_current_main_and_baseline(monkeypatch, tmp_path, scenario):
@@ -90,7 +126,7 @@ def test_upload_requires_current_main_and_baseline(monkeypatch, tmp_path, scenar
     uploads = []
 
     with ZipFile(package, "w") as archive:
-        archive.writestr("index.html", "<title>Analytics</title>")
+        archive.writestr("index.html", HOMEPAGE)
         archive.writestr(release.SNAPSHOT_PATH, CANDIDATE)
         archive.writestr(release.HISTORY_PATH, HISTORY_INDEX)
         archive.writestr(
@@ -101,6 +137,7 @@ def test_upload_requires_current_main_and_baseline(monkeypatch, tmp_path, scenar
     settings = {
         "NETLIFY_PRODUCTION_URL": ORIGIN,
         "NETLIFY_SITE_ID": SITE_ID,
+        "APP_FINGERPRINT": sha256(b"/_next/static/chunks/app.js").hexdigest(),
         "SNAPSHOT_DIGEST": sha256(CANDIDATE).hexdigest(),
         "SNAPSHOT_ID": json.loads(CANDIDATE)["snapshot_id"],
         "BASELINE_DIGEST": sha256(PREVIOUS).hexdigest(),
@@ -123,7 +160,10 @@ def test_upload_requires_current_main_and_baseline(monkeypatch, tmp_path, scenar
         if path == SITE_PATH:
             return site
         assert path == f"{SITE_PATH}/deploys/candidate-deploy"
-        return {"state": "ready"}
+        return {
+            "state": "ready",
+            "deploy_ssl_url": "https://candidate-deploy--analytics.netlify.app",
+        }
 
     def live_snapshot(origin):
         assert origin == ORIGIN
@@ -137,6 +177,10 @@ def test_upload_requires_current_main_and_baseline(monkeypatch, tmp_path, scenar
 
     def live_asset(origin, path):
         assert origin == ORIGIN
+        if path == "":
+            if scenario == "wrong homepage":
+                return HOMEPAGE.replace(b"app.js", b"old-app.js"), ""
+            return HOMEPAGE + b'<script src="/.netlify/scripts/hud"></script>', ""
         if path == release.HISTORY_PATH:
             return (
                 HISTORY_INDEX if uploads or scenario == "moved history" else None
@@ -148,12 +192,17 @@ def test_upload_requires_current_main_and_baseline(monkeypatch, tmp_path, scenar
     monkeypatch.setattr(release, "live_snapshot", live_snapshot)
     monkeypatch.setattr(release, "live_asset", live_asset)
     monkeypatch.setattr(release, "verify_main", verify_main)
+    clock = iter([0, 0, 121])
+    monkeypatch.setattr(release, "monotonic", lambda: next(clock))
+    monkeypatch.setattr(release, "sleep", lambda _: None)
 
     if scenario == "verified":
         release.publish(package)
         message = summary.read_text()
         assert "previous-deploy" in message
         assert "candidate-deploy" in message
+        assert "https://candidate-deploy--analytics.netlify.app" in message
+        assert settings["APP_FINGERPRINT"] in message
         assert "Verified snapshot" in message
         assert sha256(HISTORY_INDEX).hexdigest() in message
     elif scenario in {"moved baseline", "moved history"}:
@@ -170,7 +219,7 @@ def test_upload_requires_current_main_and_baseline(monkeypatch, tmp_path, scenar
             release.publish(package)
         assert "Verified snapshot" not in summary.read_text()
 
-    if scenario in {"verified", "upload failure"}:
+    if scenario in {"verified", "upload failure", "wrong homepage"}:
         assert uploads == [
             (f"{SITE_PATH}/deploys?title=GitHub+Actions+12%2F1", package.read_bytes())
         ]

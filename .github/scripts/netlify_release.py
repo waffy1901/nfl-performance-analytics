@@ -6,8 +6,12 @@ import os
 import re
 import subprocess
 import sys
+from contextlib import contextmanager
 from datetime import datetime
+from email.message import Message
 from hashlib import sha256
+from html import escape
+from http.client import HTTPException
 from pathlib import Path
 from time import monotonic, sleep
 from urllib.error import HTTPError
@@ -20,6 +24,7 @@ from zoneinfo import ZoneInfo
 SNAPSHOT_PATH = "data/v1/snapshot.json"
 HISTORY_PATH = "data/v1/history.json"
 NETLIFY_API = "https://api.netlify.com/api/v1"
+HOMEPAGE_ASSETS = re.compile(rb'\b(?:href|src)="(/_next/static/[\w./-]+\.(?:js|css))"')
 
 
 class NoRedirects(HTTPRedirectHandler):
@@ -33,6 +38,25 @@ def open_url(url: str, *, data: bytes | None = None, headers: dict | None = None
     return build_opener(NoRedirects()).open(
         Request(url, data, headers or {}), timeout=60 if data is not None else 20
     )
+
+
+def read_url(
+    url: str, *, data: bytes | None = None, headers: dict | None = None
+) -> tuple[bytes, Message]:
+    # A failed upload response may follow a successful publish. Send it once.
+    attempts = 1 if data is not None else 3
+    for attempt in range(1, attempts + 1):
+        try:
+            with open_url(url, data=data, headers=headers) as response:
+                return response.read(), response.headers
+        except (OSError, HTTPException) as error:
+            if isinstance(error, HTTPError):
+                error.close()
+                if error.code not in {408, 429} and not 500 <= error.code < 600:
+                    raise
+            if attempt == attempts:
+                raise
+            sleep(attempt)
 
 
 def production_url() -> str:
@@ -54,10 +78,10 @@ def production_url() -> str:
 
 def live_asset(origin: str, path: str) -> tuple[bytes | None, str]:
     try:
-        with open_url(
+        payload, headers = read_url(
             f"{origin}/{path}", headers={"Cache-Control": "no-cache"}
-        ) as response:
-            return response.read(), response.headers.get("Cache-Control", "")
+        )
+        return payload, headers.get("Cache-Control", "")
     except HTTPError as error:
         if error.code != 404:
             raise
@@ -70,6 +94,12 @@ def live_snapshot(origin: str) -> tuple[bytes | None, str]:
 
 def digest(payload: bytes | None) -> str:
     return sha256(payload).hexdigest() if payload is not None else ""
+
+
+def homepage_fingerprint(html: bytes | None) -> str:
+    # Netlify can inject HTML on delivery. Next's versioned asset URLs survive it.
+    assets = sorted(set(HOMEPAGE_ASSETS.findall(html or b"")))
+    return digest(b"\n".join(assets)) if assets else ""
 
 
 def history_assets(index: bytes | None) -> dict[str, str]:
@@ -112,6 +142,26 @@ def write_github_file(variable: str, line: str) -> None:
     if destination := os.environ.get(variable):
         with Path(destination).open("a", encoding="utf-8") as file:
             print(line, file=file)
+
+
+@contextmanager
+def report_stage(name: str):
+    started = monotonic()
+    try:
+        yield
+    except Exception as error:
+        detail = " ".join(str(error).split())[:600] or type(error).__name__
+        print(f"::error::{name} failed. {detail.replace('%', '%25')}")
+        write_github_file(
+            "GITHUB_STEP_SUMMARY",
+            f"- **{name} failed** after {monotonic() - started:.2f} s. "
+            f"<code>{escape(detail)}</code>",
+        )
+        raise
+    else:
+        write_github_file(
+            "GITHUB_STEP_SUMMARY", f"- {name} passed in {monotonic() - started:.2f} s."
+        )
 
 
 def fetch_baseline(destination: Path) -> None:
@@ -161,8 +211,8 @@ def netlify_request(path: str, data: bytes | None = None) -> dict:
     headers = {"Authorization": f"Bearer {token}"}
     if data is not None:
         headers["Content-Type"] = "application/zip"
-    with open_url(f"{NETLIFY_API}/{path}", data=data, headers=headers) as response:
-        return json.load(response)
+    payload, _ = read_url(f"{NETLIFY_API}/{path}", data=data, headers=headers)
+    return json.loads(payload)
 
 
 def submitted_id(response: dict) -> str:
@@ -194,7 +244,8 @@ def await_promotion(
     origin: str,
     expected_digest: str,
     expected_history: str,
-) -> None:
+    expected_app: str,
+) -> dict:
     deadline = monotonic() + 120
     while monotonic() < deadline:
         deploy = netlify_request(f"{site_path}/deploys/{deploy_id}")
@@ -206,7 +257,12 @@ def await_promotion(
         ):
             live, cache_control = live_snapshot(origin)
             index, index_cache_control = live_asset(origin, HISTORY_PATH)
-            if digest(live) == expected_digest and digest(index) == expected_history:
+            home, _ = live_asset(origin, "")
+            if (
+                digest(live) == expected_digest
+                and digest(index) == expected_history
+                and homepage_fingerprint(home) == expected_app
+            ):
                 directives = {
                     value.strip().lower() for value in cache_control.split(",")
                 }
@@ -222,10 +278,11 @@ def await_promotion(
                             "The live history index is missing its no-cache header"
                         )
                     verify_historical_seasons(origin, index)
-                return
+                if published_id(netlify_request(site_path)) == deploy_id:
+                    return deploy
         sleep(5)
     raise ValueError(
-        f"Timed out verifying published deploy and live data for {deploy_id}"
+        f"Timed out verifying the published app and data for deploy {deploy_id}"
     )
 
 
@@ -235,7 +292,13 @@ def publish(package: Path) -> None:
     baseline_digest = os.environ["BASELINE_DIGEST"]
     expected_history = os.environ["HISTORY_DIGEST"]
     baseline_history = os.environ["HISTORY_BASELINE_DIGEST"]
+    expected_app = os.environ["APP_FINGERPRINT"]
     with ZipFile(package) as archive:
+        if (
+            not expected_app
+            or homepage_fingerprint(archive.read("index.html")) != expected_app
+        ):
+            raise ValueError("The release archive contains different homepage assets")
         snapshot = archive.read(SNAPSHOT_PATH)
         if (
             digest(snapshot) != expected_digest
@@ -276,6 +339,7 @@ def publish(package: Path) -> None:
         f"- Previous Netlify deploy `{previous_deploy or 'none'}`",
     )
     title = f"GitHub Actions {os.environ['GITHUB_RUN_ID']}/{os.environ['GITHUB_RUN_ATTEMPT']}"
+    write_github_file("GITHUB_STEP_SUMMARY", f"- Netlify submission title `{title}`")
     try:
         deploy_id = submitted_id(
             netlify_request(
@@ -285,14 +349,34 @@ def publish(package: Path) -> None:
         write_github_file(
             "GITHUB_STEP_SUMMARY", f"- Submitted Netlify deploy `{deploy_id}`"
         )
-        await_promotion(site_path, deploy_id, origin, expected_digest, expected_history)
-    except (OSError, ValueError, KeyError) as error:
+        deploy = await_promotion(
+            site_path,
+            deploy_id,
+            origin,
+            expected_digest,
+            expected_history,
+            expected_app,
+        )
+    except (OSError, HTTPException, ValueError, KeyError, TypeError) as error:
         raise ValueError(
             f"{error}. Check Netlify and the public snapshot before starting another release."
         ) from error
 
     write_github_file(
-        "GITHUB_STEP_SUMMARY", f"- Verified snapshot `{snapshot_id}` on {origin}"
+        "GITHUB_STEP_SUMMARY",
+        f"- Published Netlify deploy `{deploy_id}` on [the live site]({origin})",
+    )
+    permalink = deploy.get("deploy_ssl_url") or ""
+    if isinstance(permalink, str) and re.fullmatch(
+        r"https://[a-z0-9-]+\.netlify\.app", permalink
+    ):
+        write_github_file("GITHUB_STEP_SUMMARY", f"- [Deploy permalink]({permalink})")
+    write_github_file(
+        "GITHUB_STEP_SUMMARY", f"- Verified homepage asset fingerprint `{expected_app}`"
+    )
+    write_github_file(
+        "GITHUB_STEP_SUMMARY",
+        f"- Verified snapshot `{snapshot_id}` (SHA-256 `{expected_digest}`)",
     )
     if expected_history:
         write_github_file(
@@ -313,23 +397,34 @@ def main() -> int:
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("check-main")
     commands.add_parser("seasons")
+    commands.add_parser("fingerprint", help="Hash the homepage asset URLs from stdin")
     commands.add_parser("baseline").add_argument("file", type=Path)
     commands.add_parser("history-baseline").add_argument("file", type=Path)
     commands.add_parser("publish").add_argument("archive", type=Path)
     args = parser.parse_args()
     try:
         if args.command == "check-main":
-            verify_main()
+            with report_stage("Check current main"):
+                verify_main()
         elif args.command == "seasons":
             print(*release_seasons(datetime.now().astimezone()))
+        elif args.command == "fingerprint":
+            fingerprint = homepage_fingerprint(sys.stdin.buffer.read())
+            if not fingerprint:
+                raise ValueError("The homepage references no versioned app assets")
+            print(fingerprint)
         elif args.command == "baseline":
-            fetch_baseline(args.file)
+            with report_stage("Fetch the live snapshot"):
+                fetch_baseline(args.file)
         elif args.command == "history-baseline":
-            fetch_history_baseline(args.file)
+            with report_stage("Fetch the live archive"):
+                fetch_history_baseline(args.file)
         else:
-            publish(args.archive)
+            with report_stage("Promote and verify production"):
+                publish(args.archive)
     except (
         OSError,
+        HTTPException,
         ValueError,
         KeyError,
         TypeError,
