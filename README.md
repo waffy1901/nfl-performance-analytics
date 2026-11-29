@@ -75,7 +75,17 @@ npm run build
 EXPECT_SNAPSHOT=1 npm test
 ```
 
-Pull request CI stages a two-season snapshot from a checked-in replay. To reproduce that test setup, run `uv run --locked --offline python tests/pipelines/build_snapshot_fixture.py` before building the site.
+Pull request CI stages a two-season snapshot from a checked-in replay and tests the static export in Chromium. Run the same checks from the repository root after installing dependencies.
+
+```sh
+uv run --locked --offline python tests/pipelines/build_snapshot_fixture.py
+npm run build
+EXPECT_SNAPSHOT=1 npm test
+npm exec --workspace apps/web -- playwright install chromium
+npm run test:browser
+```
+
+The browser tests start a local server for `apps/web/out` and use the replay snapshot.
 
 ## Static export and Netlify
 
