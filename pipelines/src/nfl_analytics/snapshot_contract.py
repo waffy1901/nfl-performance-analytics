@@ -28,6 +28,10 @@ def encode_snapshot(snapshot: dict) -> bytes:
     ).encode("utf-8")
 
 
+def compressed_snapshot_size(payload: bytes) -> int:
+    return len(gzip.compress(payload, compresslevel=6, mtime=0))
+
+
 def content_id(snapshot: dict) -> str:
     content = {
         key: value
@@ -193,7 +197,7 @@ def validate_snapshot(snapshot: dict, payload: bytes) -> None:
 
     if snapshot["snapshot_id"] != content_id(snapshot):
         raise ValueError("Snapshot ID does not match its content")
-    compressed_size = len(gzip.compress(payload, compresslevel=6, mtime=0))
+    compressed_size = compressed_snapshot_size(payload)
     if compressed_size > GZIP_BUDGET:
         raise ValueError(
             f"Snapshot uses {compressed_size:,} gzip bytes, limit {GZIP_BUDGET:,}"

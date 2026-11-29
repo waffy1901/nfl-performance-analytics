@@ -190,15 +190,13 @@ def _seasons(database_path: Path, schedule_dir: Path) -> list[dict]:
     return seasons
 
 
-def build_snapshot(
-    database_path: Path = DEFAULT_DATABASE,
-    schedule_dir: Path = DEFAULT_SCHEDULE_DIR,
-    output: Path = DEFAULT_OUTPUT,
+def assemble_snapshot(
+    database_path: Path,
+    schedule_dir: Path,
     *,
-    baseline: Path | None = None,
     generated_at: datetime | None = None,
-) -> str:
-    """Validate and atomically replace the staged snapshot, returning its content ID."""
+) -> dict:
+    """Assemble a candidate from reconciled analytics and schedule data."""
     generation_time = generated_at if generated_at is not None else datetime.now(UTC)
     if generation_time.utcoffset() is None:
         raise ValueError("Snapshot generation time requires a timezone")
@@ -215,6 +213,19 @@ def build_snapshot(
         "seasons": _seasons(database_path, schedule_dir.resolve()),
     }
     snapshot["snapshot_id"] = content_id(snapshot)
+    return snapshot
+
+
+def build_snapshot(
+    database_path: Path = DEFAULT_DATABASE,
+    schedule_dir: Path = DEFAULT_SCHEDULE_DIR,
+    output: Path = DEFAULT_OUTPUT,
+    *,
+    baseline: Path | None = None,
+    generated_at: datetime | None = None,
+) -> str:
+    """Validate and atomically replace the staged snapshot, returning its content ID."""
+    snapshot = assemble_snapshot(database_path, schedule_dir, generated_at=generated_at)
     payload = encode_snapshot(snapshot)
     validate_snapshot(snapshot, payload)
     if baseline is not None:
