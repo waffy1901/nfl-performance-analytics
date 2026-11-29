@@ -1,6 +1,9 @@
 name: Publish dashboard
 
 on:
+  schedule:
+    - cron: '0 9 * * 2'
+      timezone: America/New_York
   workflow_dispatch:
     inputs:
       mode:
@@ -18,7 +21,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: nfl-production-release
+  group: ${{ github.event_name == 'schedule' && vars.SCHEDULED_REFRESH_ENABLED != 'true' && 'nfl-paused-schedule' || 'nfl-production-release' }}
   cancel-in-progress: false
 
 env:
@@ -26,9 +29,17 @@ env:
   RELEASE_MODE: ${{ inputs.mode || 'refresh' }}
 
 jobs:
+  schedule-paused:
+    name: Record disabled schedule
+    if: github.event_name == 'schedule' && vars.SCHEDULED_REFRESH_ENABLED != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - run: printf 'Scheduled refresh skipped. `SCHEDULED_REFRESH_ENABLED` is unset or disabled.\n' >> "$GITHUB_STEP_SUMMARY"
+
   prepare:
     name: Prepare release
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || vars.SCHEDULED_REFRESH_ENABLED == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
@@ -40,8 +51,16 @@ jobs:
       baseline_digest: ${{ steps.baseline.outputs.digest }}
       history_baseline_digest: ${{ steps.history_baseline.outputs.digest }}
       history_digest: ${{ steps.snapshot.outputs.history_digest }}
+      app_fingerprint: ${{ steps.budgets.outputs.app_fingerprint }}
       artifact_id: ${{ steps.upload.outputs.artifact-id }}
     steps:
+      - name: Record release request
+        run: |
+          {
+            printf '### Dashboard release\n\n'
+            printf -- '- Release mode `%s` via `%s`\n' "$RELEASE_MODE" "$GITHUB_EVENT_NAME"
+            printf -- '- Code revision `%s`\n' "$GITHUB_SHA"
+          } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -61,67 +80,9 @@ jobs:
         env:
           BASELINE_DIGEST: ${{ steps.baseline.outputs.digest }}
           HISTORY_BASELINE_DIGEST: ${{ steps.history_baseline.outputs.digest }}
-        run: |
-          publish=true
-          snapshot=apps/web/public/data/v1/snapshot.json
-          baseline="$RUNNER_TEMP/published.json"
-          baseline_id=""
-          arguments=(--output "$snapshot")
-          if [[ -n "$BASELINE_DIGEST" ]]; then
-            baseline_id=$(uv run --locked --offline nfl-build-snapshot --check "$baseline")
-            arguments+=(--baseline "$baseline")
-          fi
-          if [[ "$RELEASE_MODE" == "app-only" || "$RELEASE_MODE" == "history" ]]; then
-            mkdir -p "$(dirname "$snapshot")"
-            cp "$baseline" "$snapshot"
-            snapshot_id="$baseline_id"
-          else
-            read -r prior latest < <(python3 .github/scripts/netlify_release.py seasons)
-            uv run --locked --offline nfl-ingest-schedules --season "$prior" --season "$latest"
-            uv run --locked --offline nfl-build-analytics
-            snapshot_id=$(uv run --locked --offline nfl-build-snapshot "${arguments[@]}")
-            if [[ "$RELEASE_MODE" == "refresh" && "$snapshot_id" == "$baseline_id" ]]; then
-              publish=false
-            fi
-          fi
-
-          archive=apps/web/public/data/v1/history.json
-          history_baseline="$RUNNER_TEMP/history-baseline"
-          history_digest=""
-          if [[ "$RELEASE_MODE" == "history" ]]; then
-            history_args=(--output "$archive")
-            if [[ -n "$HISTORY_BASELINE_DIGEST" ]]; then
-              history_args+=(--baseline "$history_baseline/history.json")
-            fi
-            uv run --locked --offline nfl-backfill-history "${history_args[@]}"
-            read -r history_digest _ < <(sha256sum "$archive")
-            if [[ "$history_digest" == "$HISTORY_BASELINE_DIGEST" ]]; then
-              publish=false
-            fi
-          elif [[ -n "$HISTORY_BASELINE_DIGEST" ]]; then
-            uv run --locked --offline nfl-backfill-history --check "$history_baseline/history.json"
-            cp -r "$history_baseline/." "$(dirname "$archive")"
-            history_digest="$HISTORY_BASELINE_DIGEST"
-          fi
-
-          read -r snapshot_digest _ < <(sha256sum "$snapshot")
-          {
-            printf 'publish=%s\n' "$publish"
-            printf 'snapshot_id=%s\n' "$snapshot_id"
-            printf 'snapshot_digest=%s\n' "$snapshot_digest"
-            printf 'history_digest=%s\n' "$history_digest"
-          } >> "$GITHUB_OUTPUT"
-          {
-            printf '### Dashboard release\n\n'
-            printf -- '- Release mode `%s`\n' "$RELEASE_MODE"
-            printf -- '- Code revision `%s`\n' "$GITHUB_SHA"
-            printf -- '- Previous snapshot `%s`\n' "${baseline_id:-none}"
-            printf -- '- Candidate snapshot `%s`\n' "$snapshot_id"
-            printf -- '- Candidate history index `%s`\n' "${history_digest:-none}"
-            if [[ "$publish" == "false" ]]; then
-              printf -- '- Unchanged release data. Skipped build and upload.\n'
-            fi
-          } >> "$GITHUB_STEP_SUMMARY"
+        run: >-
+          uv run --locked --offline python .github/scripts/prepare_release.py stage
+          "$RUNNER_TEMP/published.json" "$RUNNER_TEMP/history-baseline/history.json"
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         if: steps.snapshot.outputs.publish == 'true'
         with:
@@ -133,14 +94,17 @@ jobs:
           EXPECT_SNAPSHOT: "1"
           EXPECT_HISTORY: ${{ steps.snapshot.outputs.history_digest != '' && '1' || '0' }}
         run: |
+          SECONDS=0
           npm ci
           npm run build
           npm test
           cmp apps/web/public/data/v1/snapshot.json apps/web/out/data/v1/snapshot.json
-          if [[ "$EXPECT_HISTORY" == "1" ]]; then
-            uv run --locked --offline nfl-backfill-history --check apps/web/out/data/v1/history.json
-          fi
           test -f apps/web/out/_headers
+          printf -- '- Static build and smoke tests passed in %s s.\n' "$SECONDS" >> "$GITHUB_STEP_SUMMARY"
+      - name: Enforce static export budgets
+        id: budgets
+        if: steps.snapshot.outputs.publish == 'true'
+        run: uv run --locked --offline python .github/scripts/prepare_release.py check-export apps/web/out
       - name: Package static release
         if: steps.snapshot.outputs.publish == 'true'
         working-directory: apps/web/out
@@ -155,6 +119,9 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 3
+      - name: Record preparation failure
+        if: failure()
+        run: printf '**Decision** Release preparation failed. No production upload was attempted. See the failed step and logs.\n' >> "$GITHUB_STEP_SUMMARY"
 
   deploy:
     name: Promote and verify
@@ -182,4 +149,5 @@ jobs:
           HISTORY_DIGEST: ${{ needs.prepare.outputs.history_digest }}
           SNAPSHOT_ID: ${{ needs.prepare.outputs.snapshot_id }}
           SNAPSHOT_DIGEST: ${{ needs.prepare.outputs.snapshot_digest }}
+          APP_FINGERPRINT: ${{ needs.prepare.outputs.app_fingerprint }}
         run: python3 .github/scripts/netlify_release.py publish "$RUNNER_TEMP/static-site.zip"

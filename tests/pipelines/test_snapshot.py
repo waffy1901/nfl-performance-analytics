@@ -1,4 +1,4 @@
-from datetime import timedelta
+from datetime import date, timedelta
 from pathlib import Path
 from shutil import copyfile
 
@@ -6,7 +6,7 @@ import duckdb
 import pytest
 from build_snapshot_fixture import REPLAYED_AT, build_fixture_models
 from nfl_analytics import snapshot_contract
-from nfl_analytics.snapshot import build_snapshot
+from nfl_analytics.snapshot import _freshness_deadline, build_snapshot
 from nfl_analytics.snapshot_contract import content_id, encode_snapshot, read_snapshot
 
 
@@ -45,6 +45,11 @@ def test_replay_includes_league_results_trends_and_freshness(replay) -> None:
         None,
         sum(game["points_for"] for game in pit_games[:3]) / 3,
     ]
+
+
+def test_freshness_deadline_tracks_eastern_time_across_dst() -> None:
+    assert _freshness_deadline(date(2026, 10, 25)) == "2026-10-28T13:00:00Z"
+    assert _freshness_deadline(date(2026, 11, 1)) == "2026-11-04T14:00:00Z"
 
 
 def test_retrieval_only_refresh_keeps_the_content_id(replay, tmp_path) -> None:
