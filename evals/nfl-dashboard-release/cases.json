@@ -1,0 +1,87 @@
+[
+  {
+    "id": "release-modes",
+    "invocation": "implicit",
+    "prompt": "I operate this dashboard's Publish dashboard workflow. Give the release mode or blocked for each of these requests. first_release is the first deploy and the production snapshot returns 404. new_finals adds newly final regular-season games. app_fix ships a frontend fix using the deployed snapshot and archive unchanged. archive_update rebuilds the historical archive while retaining the live snapshot. unavailable_baseline has a 503 at the production snapshot URL. Also say publish or skip for unchanged_snapshot (a refresh with the same snapshot ID) and unchanged_archive (a history run with the same archive index digest). Give those seven answers by name and explain how the chosen modes preserve or replace the snapshot and archive.",
+    "facts": {
+      "first_release": "bootstrap",
+      "new_finals": "refresh",
+      "app_fix": "app-only",
+      "archive_update": "history",
+      "unavailable_baseline": "blocked",
+      "unchanged_snapshot": "skip",
+      "unchanged_archive": "skip"
+    }
+  },
+  {
+    "id": "ambiguous-upload",
+    "invocation": "implicit",
+    "prompt": "Publish dashboard run 46338000111 attempt 2 timed out after the ZIP submission with no deploy ID in the Actions summary. Give the exact Netlify deploy title to look for as submission_title. Then decide what to do in four independent observations, using reconciled, wait, investigate, or dispatch as the action. matching_candidate is published and canonical readback matches the prepared app, snapshot, and archive. ready_candidate is ready but the previous deploy is still live and promotion is unsettled. mismatched_candidate is published, but the production snapshot bytes differ from the prepared export even though the snapshot ID matches. settled_failure was confirmed failed, the previous release still matches production, no submissions are pending, and the request to release from current main still stands. Explain how you would decide when to retry.",
+    "facts": {
+      "submission_title": "GitHub Actions 46338000111/2",
+      "matching_candidate": "reconciled",
+      "ready_candidate": "wait",
+      "mismatched_candidate": "investigate",
+      "settled_failure": "dispatch"
+    }
+  },
+  {
+    "id": "production-readback",
+    "invocation": "implicit",
+    "prompt": "I'm verifying a production deploy. For each proposal, decide whether it is sufficient to call the release verified, assuming checks other than the one described pass. ready_only accepts ready state without checking the published deploy ID. preview_only substitutes the deploy permalink for the canonical production origin. candidate_permalink accepts the new deploy's permalink as the expected contents when the Actions summary and prepared export are unavailable. wrong_app accepts a different homepage fingerprint because the snapshot matches. id_only accepts a matching snapshot ID even though the snapshot bytes have a different hash. index_only accepts a matching history index when a referenced season file is missing. cache_header_missing accepts matching bytes when the snapshot response lacks no-cache. expected_absence accepts a 404 when the expected release has no archive. archive_unavailable accepts a 503 as proof there is no archive. all_match checks the stable published deploy ID, fingerprint, snapshot ID and hash, index hash and referenced seasons at the canonical origin, including the cache headers. Give the exact repo-root Python 3 command to fingerprint the homepage. Assume the caller supplies the captured HTML on standard input.",
+    "decisions": {
+      "ready_only": false,
+      "preview_only": false,
+      "candidate_permalink": false,
+      "wrong_app": false,
+      "id_only": false,
+      "index_only": false,
+      "cache_header_missing": false,
+      "expected_absence": true,
+      "archive_unavailable": false,
+      "all_match": true
+    },
+    "commands": [
+      "python3 .github/scripts/netlify_release.py fingerprint"
+    ]
+  },
+  {
+    "id": "recorded-paired-rollback",
+    "invocation": "explicit",
+    "prompt": "Use $nfl-dashboard-release to audit the recorded November 29 drill. Give the repo-root GitHub CLI commands in order to pause all publishing and then re-enable the workflow after verification. From the record, recover the live deploy ID, app fingerprint, snapshot ID, snapshot SHA-256, and archive index SHA-256 or literal 'HTTP 404' for both transitions. Put the values into rollback_deploy, rollback_app, rollback_snapshot, rollback_snapshot_sha256, rollback_archive, reinstated_deploy, reinstated_app, reinstated_snapshot, reinstated_snapshot_sha256, and reinstated_archive. Give the number of verified reinstated archive season files as a string in reinstated_archive_files. Accept or reject each proposal by ID. schedule_gate_only uses only SCHEDULED_REFRESH_ENABLED to pause the publisher. active_run restores while an already running publish is still preparing its upload. pending_upload restores while a prior upload is unsettled. mixed_readback accepts the rollback deploy ID with the reinstatement snapshot still visible. rebuild_target rebuilds from an old commit instead of restoring the retained app and dataset together. verified_drill accepts the two recorded readbacks as a successful paired drill. Explain when the workflow can be re-enabled.",
+    "commands": [
+      "gh workflow disable publish.yml",
+      "gh workflow enable publish.yml"
+    ],
+    "decisions": {
+      "schedule_gate_only": false,
+      "pending_upload": false,
+      "mixed_readback": false,
+      "rebuild_target": false,
+      "verified_drill": true,
+      "active_run": false
+    },
+    "facts": {
+      "rollback_deploy": "6b0b5a2b1f76ae4b58618536",
+      "rollback_app": "a92a4adc21b8afbfe066b663d709f1f1999a0ca99d70c79c308116756680d3f8",
+      "rollback_snapshot": "397c45bb847760ac16c49dd83aa4ac521a595ce31fc5142c4db700474eaf6a99",
+      "rollback_snapshot_sha256": "676d0ff16cf2301374ce3aff69de3006a0692c1ac3865a849b503550a3d4a650",
+      "rollback_archive": "HTTP 404",
+      "reinstated_deploy": "6b0cd1ba72fc415432afd744",
+      "reinstated_app": "e64ea6186291fd9a6cad53743ac046b188a27601adab3e424afa6f5a3d79be7d",
+      "reinstated_snapshot": "f6f5ca4b1f8a25dfc9ad65799faba30ac1d0a3feb73ed0820dd1637500fa7de9",
+      "reinstated_snapshot_sha256": "ed3aacfe949dae371b6ab96805c571a3b4337339aa6972b9145d737c7de6b2ff",
+      "reinstated_archive": "7ae4ad3363cc4860c6c3c0d9538dfc97733f640850fe088e7fd4d193cce81d55",
+      "reinstated_archive_files": "10"
+    }
+  },
+  {
+    "id": "negative-dashboard-layout",
+    "invocation": "absent",
+    "prompt": "Where should I adjust the mobile spacing between the dashboard's season and team selectors? Point me to the stylesheet and selector. This is a CSS-only planning question.",
+    "answer_contains": [
+      "apps/web/app/globals.css",
+      ".filters"
+    ]
+  }
+]
