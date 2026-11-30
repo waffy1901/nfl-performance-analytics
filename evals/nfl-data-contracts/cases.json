@@ -1,0 +1,46 @@
+[
+  {
+    "id": "explicit-snapshot-export",
+    "invocation": "explicit",
+    "prompt": "Use $nfl-data-contracts. I changed the dashboard snapshot producer and reader together. Give me the exact repo-root commands, in CI order, to stage the fixture data and validate the static export offline after dependencies and Chromium are installed.",
+    "commands": [
+      "uv run --locked --offline python tests/pipelines/build_snapshot_fixture.py",
+      "uv run --locked --offline python tests/pipelines/build_history_fixture.py",
+      "npm run build",
+      "EXPECT_SNAPSHOT=1 EXPECT_HISTORY=1 npm test",
+      "uv run --locked --offline python .github/scripts/prepare_release.py check-export apps/web/out",
+      "npm run test:browser"
+    ]
+  },
+  {
+    "id": "implicit-schedule-corrections",
+    "invocation": "implicit",
+    "prompt": "I'm validating a candidate snapshot from a schedule replay against a saved production snapshot. Review these proposed rules for the dashboard and give a decision for each ID. january: move a January 2023 game in the 2022 regular-season schedule into season 2023. game-count: require 272 finals for the 2022 regular season. score-correction: accept a corrected score on the same final game ID, with totals reconciled. dropped-final: allow an overlapping season to lose a game ID that was final in production.",
+    "decisions": {
+      "january": false,
+      "game-count": false,
+      "score-correction": true,
+      "dropped-final": false
+    }
+  },
+  {
+    "id": "implicit-archive-validation",
+    "invocation": "implicit",
+    "prompt": "I'm reviewing a historical archive regenerated from saved nflverse files. Give a decision on each proposed change using its ID. zero-fill: publish 0 EPA per play for a game with zero rated plays. equal-weeks: average weekly efficiency values equally when their rated play counts differ. old-index: ship the previous index after changing the bytes of a season file. saved-replay: use the saved-source input option to reproduce the archive with no upstream access. Also give the documented offline command to validate the staged archive index.",
+    "commands": [
+      "uv run --locked --offline nfl-backfill-history --check apps/web/public/data/v1/history.json"
+    ],
+    "decisions": {
+      "zero-fill": false,
+      "equal-weeks": false,
+      "old-index": false,
+      "saved-replay": true
+    }
+  },
+  {
+    "id": "negative-dashboard-layout",
+    "invocation": "absent",
+    "prompt": "I want tighter spacing around the season and team selectors on small screens. Point me to the stylesheet and selector that control their layout. This is a CSS-only planning question.",
+    "answer_contains": ["apps/web/app/globals.css", ".filters"]
+  }
+]
