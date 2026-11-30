@@ -1,11 +1,13 @@
 import { expect, test } from "@playwright/test";
 
-test.beforeEach(async ({ baseURL, context, page }) => {
+const beforeRefreshDeadline = new Date("2023-11-01T12:00:00Z");
+
+test.beforeEach(async ({ baseURL, context }) => {
   await context.route((url) => url.origin !== baseURL, (route) => route.abort());
-  await page.clock.setFixedTime(new Date("2023-11-01T12:00:00Z"));
 });
 
 test("defaults to ATL and PIT and changes the season and both teams by keyboard", async ({ page }) => {
+  await page.clock.setFixedTime(beforeRefreshDeadline);
   await page.goto("/");
 
   const comparison = page.getByRole("region", { name: "Team comparison" });
@@ -69,7 +71,40 @@ test("shows the delayed-results message after the replay's refresh deadline", as
   await expect(page.getByRole("status")).toHaveText(/^Results may be delayed\. Latest included final/);
 });
 
+test("updates the delayed-results message as the deadline passes in an open tab", async ({ page }) => {
+  await page.clock.install({ time: beforeRefreshDeadline });
+  await page.goto("/");
+
+  const status = page.getByRole("status");
+  const season = page.getByRole("combobox", { name: "Season" });
+  await expect(status).toHaveText(/^Latest included final/);
+
+  await page.clock.pauseAt(new Date("2023-11-01T13:00:00Z"));
+  await expect(status).toHaveText(/^Latest included final/);
+  await page.clock.runFor(1);
+  await expect(status).toHaveText(/^Results may be delayed\. Latest included final/);
+
+  await season.selectOption("2022");
+  await expect(status).toHaveText("Latest included final Jan 8, 2023.");
+  await season.selectOption("2023");
+  await expect(status).toHaveText(/^Results may be delayed\. Latest included final/);
+});
+
+test("rechecks the delay when the tab becomes visible", async ({ page }) => {
+  await page.clock.setFixedTime(beforeRefreshDeadline);
+  await page.goto("/");
+
+  const status = page.getByRole("status");
+  await expect(status).toHaveText(/^Latest included final/);
+
+  await page.clock.setFixedTime(new Date("2023-11-02T16:00:00Z"));
+  await expect(status).toHaveText(/^Latest included final/);
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await expect(status).toHaveText(/^Results may be delayed\. Latest included final/);
+});
+
 test("shows unavailable results and retries the exported snapshot", async ({ page }) => {
+  await page.clock.setFixedTime(beforeRefreshDeadline);
   await page.route("/data/v1/snapshot.json", (route) => route.fulfill({ status: 503 }), { times: 1 });
   await page.goto("/");
 

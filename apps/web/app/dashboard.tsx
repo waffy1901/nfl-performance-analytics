@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 
 import {
   readSnapshot,
@@ -16,7 +16,9 @@ import ScoringTrends from "./scoring-trends";
 type LoadState =
   | { status: "loading" }
   | { status: "unavailable" }
-  | { status: "ready"; snapshot: Snapshot; checkedAt: number };
+  | { status: "ready"; snapshot: Snapshot };
+
+const MAX_TIMEOUT_MS = 2_147_483_647;
 
 const dateFormatter = new Intl.DateTimeFormat("en-US", {
   dateStyle: "medium",
@@ -133,14 +135,35 @@ function TeamSelect({
   );
 }
 
-function ResultCoverage({
-  season,
-  checkedAt,
-}: {
-  season: SnapshotSeason;
-  checkedAt: number;
-}) {
-  const delayed = seasonIsDelayed(season, checkedAt);
+function ResultCoverage({ season }: { season: SnapshotSeason }) {
+  const { stale_after } = season;
+  const subscribe = useCallback((onChange: () => void) => {
+    if (stale_after === null) {
+      return () => {};
+    }
+
+    const deadline = Date.parse(stale_after);
+    let timeout: number | undefined;
+
+    function checkDeadline() {
+      window.clearTimeout(timeout);
+      // The warning starts one millisecond after the deadline.
+      const remaining = deadline - Date.now() + 1;
+      if (remaining > 0) {
+        timeout = window.setTimeout(checkDeadline, Math.min(remaining, MAX_TIMEOUT_MS));
+      }
+      onChange();
+    }
+
+    checkDeadline();
+    document.addEventListener("visibilitychange", checkDeadline);
+    return () => {
+      window.clearTimeout(timeout);
+      document.removeEventListener("visibilitychange", checkDeadline);
+    };
+  }, [stale_after]);
+
+  const delayed = useSyncExternalStore(subscribe, () => seasonIsDelayed(season, Date.now()));
   return (
     <p className={`coverage${delayed ? " coverage-delayed" : ""}`} role="status">
       {delayed && <strong>Results may be delayed. </strong>}
@@ -181,13 +204,7 @@ function DataSource({ snapshot, season }: { snapshot: Snapshot; season: Snapshot
   );
 }
 
-function Comparison({
-  snapshot,
-  checkedAt,
-}: {
-  snapshot: Snapshot;
-  checkedAt: number;
-}) {
+function Comparison({ snapshot }: { snapshot: Snapshot }) {
   const [selectedSeason, setSelectedSeason] = useState<number | null>(null);
   const [[firstId, secondId], setTeamIds] = useState(() => featuredTeams.map(({ id }) => id));
 
@@ -213,7 +230,7 @@ function Comparison({
       <section id="comparison" aria-labelledby="comparison-title" tabIndex={-1}>
         <div className="comparison-heading">
           <h2 id="comparison-title">Team comparison</h2>
-          <ResultCoverage season={season} checkedAt={checkedAt} />
+          <ResultCoverage season={season} />
         </div>
 
         <div className="filters">
@@ -276,7 +293,7 @@ export default function Dashboard() {
         }
         const snapshot = readSnapshot(await response.json());
         if (active) {
-          setLoad({ status: "ready", snapshot, checkedAt: Date.now() });
+          setLoad({ status: "ready", snapshot });
         }
       } catch {
         if (active) {
@@ -296,7 +313,7 @@ export default function Dashboard() {
   }, [request]);
 
   if (load.status === "ready") {
-    return <Comparison snapshot={load.snapshot} checkedAt={load.checkedAt} />;
+    return <Comparison snapshot={load.snapshot} />;
   }
 
   return (
