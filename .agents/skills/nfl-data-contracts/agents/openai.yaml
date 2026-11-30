@@ -1,0 +1,4 @@
+interface:
+  display_name: "NFL Data Contracts"
+  short_description: "Validate NFL metrics and published data"
+  default_prompt: "Use $nfl-data-contracts to verify this data change with the repository fixtures."
