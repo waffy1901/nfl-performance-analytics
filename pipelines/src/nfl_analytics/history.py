@@ -375,6 +375,11 @@ def main() -> None:
         "--baseline", type=Path, help="Previously published history JSON"
     )
     parser.add_argument(
+        "--append",
+        action="store_true",
+        help="Build only the selected newer seasons and retain the baseline files",
+    )
+    parser.add_argument(
         "--check", type=Path, metavar="PATH", help="Validate an existing archive"
     )
     args = parser.parse_args()
