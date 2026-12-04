@@ -1,4 +1,7 @@
 import json
+import subprocess
+import sys
+from pathlib import Path
 
 import polars as pl
 import pytest
@@ -114,3 +117,48 @@ def test_null_stats_weighted_efficiency_and_stable_traded_player(tmp_path):
     season_path(output, entry).write_bytes(b"corrupt")
     with pytest.raises(ValueError, match="checksum mismatch"):
         check_archive(output)
+
+
+def test_history_cli_builds_checks_and_appends_offline(tmp_path):
+    sources = tmp_path / "raw"
+    write_sources(sources)
+    baseline = tmp_path / "baseline" / "history.json"
+    candidate = tmp_path / "candidate" / "history.json"
+    cli = Path(sys.executable).with_name("nfl-backfill-history")
+    command = [
+        str(cli),
+        "--source-dir",
+        str(sources),
+        "--output-dir",
+        str(tmp_path / "checkpoints"),
+    ]
+
+    subprocess.run(
+        [*command, "--season", "2022", "--output", str(baseline)], check=True
+    )
+    subprocess.run(
+        [
+            *command,
+            "--append",
+            "--season",
+            "2023",
+            "--baseline",
+            str(baseline),
+            "--output",
+            str(candidate),
+        ],
+        check=True,
+    )
+    subprocess.run(
+        [str(cli), "--check", str(candidate), "--baseline", str(baseline)],
+        check=True,
+    )
+
+    [prior] = check_archive(baseline)["seasons"]
+    added, retained = check_archive(candidate)["seasons"]
+    assert added["season"] == 2023
+    assert retained == prior
+    assert (
+        season_path(candidate, retained).read_bytes()
+        == season_path(baseline, prior).read_bytes()
+    )

@@ -76,10 +76,16 @@ def report_coverage(snapshot: dict, manifest: ScheduleManifest | None) -> None:
 
 
 def stage_release(
-    mode: str, baseline: Path | None, history_baseline: Path | None
+    mode: str,
+    baseline: Path | None,
+    history_baseline: Path | None,
+    *,
+    history_season: int | None = None,
 ) -> None:
     if mode not in {"bootstrap", "refresh", "app-only", "history"}:
         raise ValueError(f"Unknown release mode {mode!r}")
+    if history_season is not None and mode != "history":
+        raise ValueError("A history season requires history release mode")
     snapshot_file = PUBLIC / SNAPSHOT_PATH
     history_file = PUBLIC / HISTORY_PATH
     live_snapshot = None
@@ -113,11 +119,21 @@ def stage_release(
     unchanged = None
     if mode == "history":
         with report_stage("Build and validate the candidate archive"):
+            if history_season is not None:
+                seasons = (history_season,)
+            elif history_baseline is not None:
+                seasons = tuple(
+                    entry["season"]
+                    for entry in check_archive(history_baseline)["seasons"]
+                )
+            else:
+                seasons = DEFAULT_SEASONS
             backfill(
-                DEFAULT_SEASONS,
+                seasons,
                 HISTORY_CHECKPOINTS,
                 history_file,
                 baseline=history_baseline,
+                preserve_baseline=history_season is not None,
             )
             history_digest = digest(history_file.read_bytes())
         if history_baseline is not None and history_digest == digest(
@@ -201,6 +217,7 @@ def main() -> None:
     stage = commands.add_parser("stage")
     stage.add_argument("baseline", type=Path)
     stage.add_argument("history_baseline", type=Path)
+    stage.add_argument("--history-season", type=int)
     commands.add_parser("check-export").add_argument("root", type=Path)
     args = parser.parse_args()
     if args.command == "check-export":
@@ -215,6 +232,7 @@ def main() -> None:
                 args.history_baseline
                 if os.environ["HISTORY_BASELINE_DIGEST"]
                 else None,
+                history_season=args.history_season,
             )
         finally:
             summary(f"- Stage runtime {monotonic() - started:.2f} s.")

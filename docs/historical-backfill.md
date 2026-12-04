@@ -17,6 +17,25 @@ Use `--refresh` to recheck upstream corrections. For a single season, pass `--se
 
 Use `--source-dir` to replay a saved `games.parquet`, `stats_player_week_<year>.parquet`, `stats_team_week_<year>.parquet`, and `play_by_play_<year>.parquet` without upstream access. Compare the source hashes with the saved manifests to reproduce a particular revision.
 
+## Admit a newly completed season
+
+Do not append during the regular season. Wait until nflverse has all final regular-season schedules, weekly player and team stats, and play-by-play for the new season. A season with missing assets, unplayed games, or incomplete coverage fails validation; a failed stage does not promote a release.
+
+From the repository root, use the production origin for a read-only preflight. This copies the published archive into a temporary directory and stages only the new season against that baseline. Use a fresh directory for each preflight.
+
+```sh
+stage=$(mktemp -d)
+export NETLIFY_PRODUCTION_URL=https://nfl-performance-analytics.netlify.app
+python3 .github/scripts/netlify_release.py history-baseline "$stage/live/history.json"
+uv run --locked --offline nfl-backfill-history --append --season 2026 \
+  --baseline "$stage/live/history.json" --output-dir "$stage/checkpoints" \
+  --output "$stage/candidate/history.json"
+uv run --locked --offline nfl-backfill-history --check "$stage/candidate/history.json" \
+  --baseline "$stage/live/history.json"
+```
+
+After the preflight passes and publication is intended, open **Actions → Publish dashboard → Run workflow** on `main`, select `history`, and set `history_season` to the completed year. The release reads the current production baseline again, adds the new season, and retains the earlier season files byte for byte, preserving their URLs and SHA-256 checksums. Check the run summary and compare the promoted archive to the baseline and the candidate. The v1 index supports up to eleven seasons; the index and per-season gzip limits have not changed. Leave `history_season` blank for a rebuild of the currently published seasons.
+
 ## Models and metrics
 
 | Table | Key | Definition |

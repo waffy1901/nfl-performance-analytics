@@ -1,11 +1,20 @@
 """Exercise the refresh decision and export budget gates used by Actions."""
 
+from datetime import datetime
 from functools import partial
 from importlib import import_module
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
+from build_history_fixture import (
+    APPENDED_SEASON,
+    ARCHIVE_REPLAY_TIME,
+    build_archive_baseline,
+)
 from build_snapshot_fixture import REPLAYED_AT, build_fixture_models
+from nfl_analytics.history import backfill
+from nfl_analytics.history_contract import check_archive, season_path
 from nfl_analytics.schedule_ingest import read_schedule_manifest
 from nfl_analytics.snapshot import build_snapshot
 
@@ -116,3 +125,75 @@ def test_export_budget_blocks_the_actual_files(
     with pytest.raises(ValueError, match=asset):
         prepare.check_export(tmp_path)
     assert not output.exists()
+
+
+def test_history_release_appends_to_verified_baseline(
+    monkeypatch, tmp_path, prepare, releases
+):
+    history = build_archive_baseline(tmp_path)
+    original = check_archive(history)["seasons"]
+    original_files = {p: p.read_bytes() for p in history.parent.rglob("*.json")}
+    assert len(original) == 10
+    monkeypatch.setattr(
+        "nfl_analytics.history.datetime",
+        Mock(wraps=datetime, **{"now.return_value": ARCHIVE_REPLAY_TIME}),
+    )
+    baseline = releases["later"][2]
+    outputs = tmp_path / "outputs"
+    public = tmp_path / "public"
+    monkeypatch.setenv("GITHUB_OUTPUT", str(outputs))
+    monkeypatch.setattr(prepare, "PUBLIC", public)
+    monkeypatch.setattr(prepare, "HISTORY_CHECKPOINTS", tmp_path / "checkpoints")
+    sources = tmp_path / "sources"
+    monkeypatch.setattr(prepare, "backfill", partial(backfill, source_dir=sources))
+
+    missing = sources / f"play_by_play_{APPENDED_SEASON}.parquet"
+    held = missing.with_suffix(".held")
+    missing.rename(held)
+    with pytest.raises(FileNotFoundError, match=missing.name):
+        prepare.stage_release(
+            "history", baseline, history, history_season=APPENDED_SEASON
+        )
+    candidate = public / prepare.HISTORY_PATH
+    assert not candidate.exists()
+    assert not outputs.exists()
+    assert {p: p.read_bytes() for p in history.parent.rglob("*.json")} == original_files
+
+    held.rename(missing)
+    prepare.stage_release("history", baseline, history, history_season=APPENDED_SEASON)
+    index = check_archive(candidate)
+    new, *retained = index["seasons"]
+    assert new["season"] == APPENDED_SEASON
+    assert retained == original
+    assert all(
+        season_path(candidate, e).read_bytes()
+        == original_files[season_path(history, e)]
+        for e in retained
+    )
+    assert (public / prepare.SNAPSHOT_PATH).read_bytes() == baseline.read_bytes()
+
+    # Exercise the separate Netlify readback verifier against the staged files.
+    release = import_module("netlify_release")
+    monkeypatch.setattr(
+        release, "live_asset", lambda _, path: ((public / path).read_bytes(), "")
+    )
+    release.verify_historical_seasons("https://example.test", candidate.read_bytes())
+    assert len(release.history_assets(candidate.read_bytes())) == 11
+    assert (
+        f"history_digest={release.digest(candidate.read_bytes())}"
+        in outputs.read_text().splitlines()
+    )
+    assert "publish=true" in outputs.read_text().splitlines()
+
+    # A later history rebuild without an append request includes the new live year.
+    rebuild = Mock()
+    monkeypatch.setattr(prepare, "backfill", rebuild)
+    prepare.stage_release("history", baseline, candidate)
+    assert rebuild.call_args.args[0] == tuple(
+        entry["season"] for entry in index["seasons"]
+    )
+
+
+def test_history_season_requires_explicit_history_mode(prepare):
+    with pytest.raises(ValueError, match="requires history release mode"):
+        prepare.stage_release("refresh", None, None, history_season=2026)

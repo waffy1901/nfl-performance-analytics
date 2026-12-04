@@ -15,17 +15,16 @@ test("loads only the selected archive season and compares teams at a narrow view
   await expect(page.getByRole("combobox", { name: "Season" })).toBeVisible();
   expect(requests).toEqual([]);
   await page.getByRole("link", { name: "Historical stats" }).click();
-  await expect(page.getByRole("heading", { name: "2023 player leaders" })).toBeVisible();
-  expect(requests).toEqual(["/data/v1/history.json", expect.stringMatching(/\/history\/2023-/)]);
+  await expect(page.getByRole("heading", { name: "2032 player leaders" })).toBeVisible();
+  expect(requests).toEqual(["/data/v1/history.json", expect.stringMatching(/\/history\/2032-/)]);
 
   const season = page.getByRole("combobox", { name: "Detail season" });
-  await season.focus();
-  await page.keyboard.type("2022");
+  await season.selectOption("2022");
   await expect(season).toHaveValue("2022");
   await expect(page.getByRole("heading", { name: "2022 offense" })).toBeVisible();
   expect(requests).toHaveLength(3);
   expect(requests[2]).toMatch(/\/history\/2022-/);
-  await expect(page.getByRole("table", { name: "Franchise records by season" }).getByRole("row")).toHaveCount(3);
+  await expect(page.getByRole("table", { name: "Franchise records by season" }).getByRole("row")).toHaveCount(12);
 
   const falcons = page.getByRole("article").filter({ has: page.getByRole("heading", { name: "Atlanta Falcons" }) });
   await falcons.getByText("Week-by-week offense").click();
@@ -40,10 +39,10 @@ test("loads only the selected archive season and compares teams at a narrow view
 });
 
 test("keeps franchise records available when season details fail and retries the file", async ({ page }) => {
-  await page.route("**/data/v1/history/2023-*.json", (route) => route.fulfill({ status: 503 }), { times: 1 });
+  await page.route("**/data/v1/history/2032-*.json", (route) => route.fulfill({ status: 503 }), { times: 1 });
   await page.goto("/history/");
-  await expect(page.getByRole("status")).toHaveText("Could not load 2023 statistics.");
+  await expect(page.getByRole("status")).toHaveText("Could not load 2032 statistics.");
   await expect(page.getByRole("table", { name: "Franchise records by season" })).toBeVisible();
   await page.getByRole("button", { name: "Try again" }).click();
-  await expect(page.getByRole("heading", { name: "2023 player leaders" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "2032 player leaders" })).toBeVisible();
 });
