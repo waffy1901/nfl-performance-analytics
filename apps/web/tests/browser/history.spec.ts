@@ -19,8 +19,7 @@ test("loads only the selected archive season and compares teams at a narrow view
   expect(requests).toEqual(["/data/v1/history.json", expect.stringMatching(/\/history\/2032-/)]);
 
   const season = page.getByRole("combobox", { name: "Detail season" });
-  await season.focus();
-  await page.keyboard.type("2022");
+  await season.selectOption("2022");
   await expect(season).toHaveValue("2022");
   await expect(page.getByRole("heading", { name: "2022 offense" })).toBeVisible();
   expect(requests).toHaveLength(3);
