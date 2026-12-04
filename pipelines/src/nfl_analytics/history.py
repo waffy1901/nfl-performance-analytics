@@ -22,6 +22,7 @@ import polars as pl
 from .history_contract import (
     DEFAULT_OUTPUT,
     DEFAULT_SEASONS,
+    MAX_ARCHIVE_SEASONS,
     SCHEMA_VERSION,
     check_archive,
     gzip_size,
@@ -172,14 +173,28 @@ def _report(lines: list[str]) -> None:
 
 
 def _stage_archive(
-    summaries: list[dict], output: Path, baseline: Path | None
+    summaries: list[dict],
+    output: Path,
+    baseline: Path | None,
+    *,
+    preserve_baseline: bool = False,
 ) -> list[str]:
     output.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=output.parent, prefix=".history-") as staging:
         index = Path(staging) / output.name
         entries = []
         sizes = []
-        for summary in reversed(summaries):
+        previous = check_archive(baseline) if baseline is not None else None
+        if preserve_baseline and baseline is not None and previous is not None:
+            for entry in previous["seasons"]:
+                src = season_path(baseline, entry)
+                dest = season_path(index, entry)
+                dest.parent.mkdir(exist_ok=True)
+                data = src.read_bytes()
+                dest.write_bytes(data)
+                entries.append(entry)
+                sizes.append(gzip_size(data))
+        for summary in summaries:
             payload = encode_snapshot(summary)
             entry = season_entry(summary, payload)
             entries.append(entry)
@@ -187,13 +202,14 @@ def _stage_archive(
             path.parent.mkdir(exist_ok=True)
             path.write_bytes(payload)
             sizes.append(gzip_size(payload))
+        entries.sort(key=lambda entry: entry["season"], reverse=True)
         payload = encode_snapshot(
             {"schema_version": SCHEMA_VERSION, "seasons": entries}
         )
         index.write_bytes(payload)
         candidate = check_archive(index)
-        if baseline is not None:
-            validate_replacement(check_archive(baseline), candidate)
+        if previous is not None:
+            validate_replacement(previous, candidate)
         for entry in entries:
             path = season_path(output, entry)
             path.parent.mkdir(exist_ok=True)
@@ -216,15 +232,28 @@ def backfill(
     source_dir: Path | None = None,
     refresh: bool = False,
     baseline: Path | None = None,
+    preserve_baseline: bool = False,
 ) -> None:
     """Commit each season independently and stage JSON after the whole selection passes."""
     requested = sorted(set(seasons))
-    if not 1 <= len(requested) <= 10 or not all(
+    if not 1 <= len(requested) <= MAX_ARCHIVE_SEASONS or not all(
         FIRST_SEASON <= year < 9999 for year in requested
     ):
         raise ValueError(
-            f"Select 1 to 10 completed NFL seasons from {FIRST_SEASON} onward"
+            f"Select 1 to {MAX_ARCHIVE_SEASONS} completed NFL seasons from {FIRST_SEASON} onward"
         )
+    if preserve_baseline:
+        if baseline is None:
+            raise ValueError("Appending a season requires a verified archive baseline")
+        published = check_archive(baseline)["seasons"]
+        if requested[0] <= published[0]["season"]:
+            raise ValueError(
+                "Appended seasons must be newer than the published archive"
+            )
+        if len(published) + len(requested) > MAX_ARCHIVE_SEASONS:
+            raise ValueError(
+                f"The archive supports up to {MAX_ARCHIVE_SEASONS} seasons"
+            )
     output_dir.mkdir(parents=True, exist_ok=True)
     started, cpu_started = monotonic(), process_time()
     lines = [
@@ -294,7 +323,11 @@ def backfill(
                 )
                 season = None
 
-            lines.extend(_stage_archive(summaries, output, baseline))
+            lines.extend(
+                _stage_archive(
+                    summaries, output, baseline, preserve_baseline=preserve_baseline
+                )
+            )
     except (
         OSError,
         ValueError,
@@ -345,6 +378,12 @@ def main() -> None:
         "--check", type=Path, metavar="PATH", help="Validate an existing archive"
     )
     args = parser.parse_args()
+    if args.append and (
+        not args.season or args.baseline is None or args.check is not None
+    ):
+        parser.error(
+            "--append requires --season and --baseline, and cannot use --check"
+        )
     try:
         if args.check is not None:
             candidate = check_archive(args.check)
@@ -358,6 +397,7 @@ def main() -> None:
                 source_dir=args.source_dir,
                 refresh=args.refresh,
                 baseline=args.baseline,
+                preserve_baseline=args.append,
             )
     except (
         OSError,

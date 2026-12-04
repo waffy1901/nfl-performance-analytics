@@ -108,7 +108,7 @@ def history_assets(index: bytes | None) -> dict[str, str]:
     entries = json.loads(index)["seasons"]
     seasons = set()
     assets = {}
-    if not isinstance(entries, list) or not 1 <= len(entries) <= 10:
+    if not isinstance(entries, list) or not 1 <= len(entries) <= 11:
         raise ValueError("Invalid season count in history index")
     for entry in entries:
         season, checksum = entry["season"], entry["sha256"]

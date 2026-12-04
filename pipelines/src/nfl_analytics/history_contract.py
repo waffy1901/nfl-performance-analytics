@@ -18,6 +18,7 @@ SCHEMA_VERSION = 1
 SCHEMA_DIR = Path("contracts/v1")
 INDEX_GZIP_BUDGET = 16 * 1024
 SEASON_GZIP_BUDGET = 24 * 1024
+MAX_ARCHIVE_SEASONS = 11
 DEFAULT_SEASONS = tuple(range(2016, 2026))
 DEFAULT_OUTPUT = Path("apps/web/public/data/v1/history.json")
 RECORD_FIELDS = (

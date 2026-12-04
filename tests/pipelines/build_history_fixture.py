@@ -1,20 +1,31 @@
-"""Stage two completed replay seasons with synthetic player and offensive stats."""
+"""Stage an eleven-season archive with synthetic player and offensive stats."""
 
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 import polars as pl
 from nfl_analytics.history import backfill
-from nfl_analytics.history_contract import DEFAULT_OUTPUT
+from nfl_analytics.history_contract import (
+    DEFAULT_OUTPUT,
+    check_archive,
+    read_history_season,
+    season_entry,
+    season_path,
+    source_urls,
+)
 from nfl_analytics.schedules import SOURCE_SCHEMA, project_schedule_fields
+from nfl_analytics.snapshot_contract import encode_snapshot
 from nfl_analytics.teams import teams_for_season
 
 SCHEDULE = Path(__file__).parents[1] / "fixtures" / "nflverse-schedule-2022.csv"
 REPLAY_SEASONS = (2022, 2023)
+APPENDED_SEASON = 2032
+ARCHIVE_REPLAY_TIME = datetime(2033, 3, 2, tzinfo=UTC)
 
 
-def write_sources(directory: Path) -> None:
+def write_sources(directory: Path, *, append_fixture: bool = False) -> None:
     directory.mkdir()
     historical = project_schedule_fields(pl.read_csv(SCHEDULE, schema=SOURCE_SCHEMA))
     redated = historical.with_columns(
@@ -49,9 +60,21 @@ def write_sources(directory: Path) -> None:
         ]
     )
     schedules = pl.concat([historical, redated])
+    if append_fixture:
+        extra = redated.with_columns(
+            pl.lit(APPENDED_SEASON, dtype=pl.Int32).alias("season"),
+            pl.col("game_id").str.replace("^2023", str(APPENDED_SEASON)),
+            (
+                pl.col("gameday").str.to_date()
+                + timedelta(weeks=52 * (APPENDED_SEASON - 2023))
+            ).cast(pl.String),
+        )
+        schedules = pl.concat([schedules, extra])
     schedules.write_parquet(directory / "games.parquet")
 
-    for season in REPLAY_SEASONS:
+    for season in (
+        (*REPLAY_SEASONS, APPENDED_SEASON) if append_fixture else REPLAY_SEASONS
+    ):
         players, team_stats, plays = [], [], []
         player_ids = {
             team: f"00-{i:07d}" for i, team in enumerate(teams_for_season(season), 1)
@@ -119,13 +142,40 @@ def write_sources(directory: Path) -> None:
         pl.DataFrame(plays).write_parquet(directory / f"play_by_play_{season}.parquet")
 
 
+def build_archive_baseline(root: Path) -> Path:
+    """Build the first two replay seasons, then synthesize eight more baseline files."""
+    baseline = root / "baseline" / "history.json"
+    write_sources(root / "sources", append_fixture=True)
+    backfill(
+        REPLAY_SEASONS, root / "checkpoints", baseline, source_dir=root / "sources"
+    )
+    index = check_archive(baseline)
+    original = season_path(baseline, index["seasons"][0]).read_bytes()
+    for year in range(2024, APPENDED_SEASON):
+        season = read_history_season(original)
+        season["season"] = year
+        for key, url in source_urls(year).items():
+            season["sources"][key]["url"] = url
+        payload = encode_snapshot(season)
+        entry = season_entry(season, payload)
+        season_path(baseline, entry).write_bytes(payload)
+        index["seasons"].insert(0, entry)
+    baseline.write_bytes(encode_snapshot(index))
+    check_archive(baseline)
+    return baseline
+
+
 if __name__ == "__main__":
     with TemporaryDirectory() as temporary:
         root = Path(temporary)
-        write_sources(root / "sources")
-        backfill(
-            REPLAY_SEASONS,
-            root / "checkpoints",
-            DEFAULT_OUTPUT,
-            source_dir=root / "sources",
-        )
+        baseline = build_archive_baseline(root)
+        with patch("nfl_analytics.history.datetime", wraps=datetime) as clock:
+            clock.now.return_value = ARCHIVE_REPLAY_TIME
+            backfill(
+                (APPENDED_SEASON,),
+                root / "checkpoints",
+                DEFAULT_OUTPUT,
+                source_dir=root / "sources",
+                baseline=baseline,
+                preserve_baseline=True,
+            )

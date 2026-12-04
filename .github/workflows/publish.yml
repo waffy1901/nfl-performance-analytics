@@ -16,6 +16,10 @@ on:
           - bootstrap
           - app-only
           - history
+      history_season:
+        description: Completed season to append (history mode only; leave blank otherwise)
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -80,9 +84,14 @@ jobs:
         env:
           BASELINE_DIGEST: ${{ steps.baseline.outputs.digest }}
           HISTORY_BASELINE_DIGEST: ${{ steps.history_baseline.outputs.digest }}
-        run: >-
-          uv run --locked --offline python .github/scripts/prepare_release.py stage
-          "$RUNNER_TEMP/published.json" "$RUNNER_TEMP/history-baseline/history.json"
+          HISTORY_SEASON: ${{ inputs.history_season }}
+        run: |
+          args=()
+          if [[ -n "$HISTORY_SEASON" ]]; then
+            args+=("--history-season=$HISTORY_SEASON")
+          fi
+          uv run --locked --offline python .github/scripts/prepare_release.py stage \
+            "$RUNNER_TEMP/published.json" "$RUNNER_TEMP/history-baseline/history.json" "${args[@]}"
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         if: steps.snapshot.outputs.publish == 'true'
         with:

@@ -6,7 +6,7 @@
   "properties": {
     "schema_version": { "const": 1 },
     "seasons": {
-      "type": "array", "minItems": 1, "maxItems": 10,
+      "type": "array", "minItems": 1, "maxItems": 11,
       "items": {
         "type": "object",
         "required": ["season", "sha256", "teams"],
