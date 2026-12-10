@@ -678,6 +678,73 @@ h2 {
   color: var(--muted);
 }
 
+.history-replay {
+  padding: 0.25rem clamp(0.6rem, 2vw, 1rem);
+  border: 1px solid var(--line);
+  border-radius: 0.65rem;
+  background: var(--surface);
+}
+
+.history-replay > summary {
+  min-height: 2.75rem;
+  padding-block: 0.6rem;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.history-replay[open] {
+  padding-block-end: 0.75rem;
+}
+
+.replay-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 0.5rem 1rem;
+}
+
+.replay-controls button {
+  min-width: 4.5rem;
+}
+
+.replay-week {
+  display: grid;
+  flex: 1 1 10rem;
+  color: var(--muted);
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.replay-week input {
+  width: 100%;
+  min-height: 2.75rem;
+  margin: 0;
+  accent-color: var(--first);
+  cursor: pointer;
+}
+
+.replay-yardage {
+  display: block;
+  width: clamp(2.5rem, 12vw, 8rem);
+  margin-block-start: 0.25rem;
+  border-radius: 1rem;
+  background: #edf5e9;
+}
+
+.replay-yardage > span {
+  display: block;
+  height: 0.3rem;
+  border-radius: inherit;
+  background: var(--first);
+  transform-origin: left;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .replay-yardage > span {
+    transition: transform 250ms ease-out;
+  }
+}
+
 .data-source {
   display: grid;
   grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);

@@ -29,8 +29,19 @@ HOMEPAGE = (
 HISTORICAL_SEASON = b'{"season":2025}'
 HISTORICAL_CHECKSUM = sha256(HISTORICAL_SEASON).hexdigest()
 HISTORICAL_FILE = f"data/v1/history/2025-{HISTORICAL_CHECKSUM}.json"
+PASSING_REPLAY = b'{"season":2025,"weeks":[]}'
+REPLAY_CHECKSUM = sha256(PASSING_REPLAY).hexdigest()
+REPLAY_FILE = f"data/v1/history/2025-passing-replay-{REPLAY_CHECKSUM}.json"
 HISTORY_INDEX = json.dumps(
-    {"seasons": [{"season": 2025, "sha256": HISTORICAL_CHECKSUM}]}
+    {
+        "seasons": [
+            {
+                "season": 2025,
+                "sha256": HISTORICAL_CHECKSUM,
+                "passing_replay_sha256": REPLAY_CHECKSUM,
+            }
+        ]
+    }
 ).encode()
 
 
@@ -112,6 +123,7 @@ def test_baseline_fetch_respects_release_mode(monkeypatch, tmp_path, mode, body,
         "moved main",
         "upload failure",
         "changed archive",
+        "changed replay",
         "wrong homepage",
     ],
 )
@@ -132,6 +144,9 @@ def test_upload_requires_current_main_and_baseline(monkeypatch, tmp_path, scenar
         archive.writestr(
             HISTORICAL_FILE,
             b"changed" if scenario == "changed archive" else HISTORICAL_SEASON,
+        )
+        archive.writestr(
+            REPLAY_FILE, b"changed" if scenario == "changed replay" else PASSING_REPLAY
         )
 
     settings = {
@@ -185,8 +200,10 @@ def test_upload_requires_current_main_and_baseline(monkeypatch, tmp_path, scenar
             return (
                 HISTORY_INDEX if uploads or scenario == "moved history" else None
             ), "public, no-cache"
-        assert path == HISTORICAL_FILE and uploads
-        return HISTORICAL_SEASON, "public, immutable"
+        assert uploads
+        return {HISTORICAL_FILE: HISTORICAL_SEASON, REPLAY_FILE: PASSING_REPLAY}[
+            path
+        ], "public, immutable"
 
     monkeypatch.setattr(release, "netlify_request", api)
     monkeypatch.setattr(release, "live_snapshot", live_snapshot)
@@ -211,8 +228,8 @@ def test_upload_requires_current_main_and_baseline(monkeypatch, tmp_path, scenar
     elif scenario == "moved main":
         with pytest.raises(ValueError, match="revision is no longer current"):
             release.publish(package)
-    elif scenario == "changed archive":
-        with pytest.raises(ValueError, match="changed season file"):
+    elif scenario in {"changed archive", "changed replay"}:
+        with pytest.raises(ValueError, match="changed archive file"):
             release.publish(package)
     else:
         with pytest.raises(ValueError, match="Check Netlify and the public snapshot"):
@@ -227,10 +244,8 @@ def test_upload_requires_current_main_and_baseline(monkeypatch, tmp_path, scenar
         assert not uploads
 
 
-@pytest.mark.parametrize("available", [True, False])
-def test_fetch_history_baseline_checks_all_public_files(
-    monkeypatch, tmp_path, available
-):
+@pytest.mark.parametrize("missing", [None, HISTORICAL_FILE, REPLAY_FILE])
+def test_fetch_history_baseline_checks_all_public_files(monkeypatch, tmp_path, missing):
     destination = tmp_path / "old" / "history.json"
     outputs = tmp_path / "outputs"
     monkeypatch.setenv("NETLIFY_PRODUCTION_URL", ORIGIN)
@@ -240,16 +255,22 @@ def test_fetch_history_baseline_checks_all_public_files(
         assert origin == ORIGIN
         if path == release.HISTORY_PATH:
             return HISTORY_INDEX, "no-cache"
-        assert path == HISTORICAL_FILE
-        return HISTORICAL_SEASON if available else None, "immutable"
+        if path == missing:
+            return None, ""
+        return {HISTORICAL_FILE: HISTORICAL_SEASON, REPLAY_FILE: PASSING_REPLAY}[
+            path
+        ], "immutable"
 
     monkeypatch.setattr(release, "live_asset", live_asset)
-    if available:
+    if missing is None:
         release.fetch_history_baseline(destination)
         assert destination.read_bytes() == HISTORY_INDEX
         assert (
             destination.parent / HISTORICAL_FILE.removeprefix("data/v1/")
         ).read_bytes() == HISTORICAL_SEASON
+        assert (
+            destination.parent / REPLAY_FILE.removeprefix("data/v1/")
+        ).read_bytes() == PASSING_REPLAY
         assert sha256(HISTORY_INDEX).hexdigest() in outputs.read_text()
     else:
         with pytest.raises(ValueError, match="Missing or changed live archive file"):

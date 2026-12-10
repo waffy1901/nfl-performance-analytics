@@ -1,0 +1,38 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "required": ["schema_version", "season", "weeks"],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": { "const": 1 },
+    "season": { "type": "integer", "minimum": 1999, "maximum": 9998 },
+    "weeks": {
+      "type": "array", "minItems": 1, "maxItems": 18,
+      "items": {
+        "type": "object",
+        "required": ["week", "leaders"],
+        "additionalProperties": false,
+        "properties": {
+          "week": { "type": "integer", "minimum": 1, "maximum": 18 },
+          "leaders": {
+            "type": "array", "maxItems": 10,
+            "items": {
+              "type": "object",
+              "required": ["player_id", "player_name", "franchise_ids", "yards"],
+              "additionalProperties": false,
+              "properties": {
+                "player_id": { "type": "string", "pattern": "^00-[0-9]{7}$" },
+                "player_name": { "type": "string", "minLength": 1, "maxLength": 100 },
+                "franchise_ids": {
+                  "type": "array", "minItems": 1, "uniqueItems": true,
+                  "items": { "type": "string", "pattern": "^[A-Z]{2,3}$" }
+                },
+                "yards": { "type": "integer" }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

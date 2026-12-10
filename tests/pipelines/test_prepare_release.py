@@ -14,7 +14,7 @@ from build_history_fixture import (
 )
 from build_snapshot_fixture import REPLAYED_AT, build_fixture_models
 from nfl_analytics.history import backfill
-from nfl_analytics.history_contract import check_archive, season_path
+from nfl_analytics.history_contract import check_archive, season_assets
 from nfl_analytics.schedule_ingest import read_schedule_manifest
 from nfl_analytics.snapshot import build_snapshot
 
@@ -166,9 +166,10 @@ def test_history_release_appends_to_verified_baseline(
     assert new["season"] == APPENDED_SEASON
     assert retained == original
     assert all(
-        season_path(candidate, e).read_bytes()
-        == original_files[season_path(history, e)]
+        (candidate.parent / path.relative_to(history.parent)).read_bytes()
+        == original_files[path]
         for e in retained
+        for path in season_assets(history, e)
     )
     assert (public / prepare.SNAPSHOT_PATH).read_bytes() == baseline.read_bytes()
 
@@ -178,7 +179,8 @@ def test_history_release_appends_to_verified_baseline(
         release, "live_asset", lambda _, path: ((public / path).read_bytes(), "")
     )
     release.verify_historical_seasons("https://example.test", candidate.read_bytes())
-    assert len(release.history_assets(candidate.read_bytes())) == 11
+    assets = release.history_assets(candidate.read_bytes())
+    assert len(assets) == 14  # Eleven seasons and three replay files.
     assert (
         f"history_digest={release.digest(candidate.read_bytes())}"
         in outputs.read_text().splitlines()

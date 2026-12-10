@@ -9,9 +9,12 @@ from build_history_fixture import REPLAY_SEASONS, write_sources
 from nfl_analytics.history import backfill
 from nfl_analytics.history_contract import (
     check_archive,
+    passing_replay_path,
     read_history_season,
+    read_passing_replay,
     season_path,
 )
+from nfl_analytics.snapshot_contract import encode_snapshot
 
 
 def test_resumes_after_missing_source_without_replacing_public_archive(tmp_path):
@@ -119,6 +122,80 @@ def test_null_stats_weighted_efficiency_and_stable_traded_player(tmp_path):
         check_archive(output)
 
 
+def test_passing_replay_carries_byes_and_ranks_complete_totals_by_player_id(tmp_path):
+    sources = tmp_path / "raw"
+    write_sources(sources)
+    source = sources / "stats_player_week_2022.parquet"
+    rows = pl.read_parquet(source).with_columns(
+        pl.lit(0, dtype=pl.Int64).alias("attempts")
+    )
+    traded, tied, missing_yards, missing_attempts = (
+        f"00-{number:07d}" for number in range(100, 104)
+    )
+    # Pittsburgh had a Week 9 bye. The traded player next appears for Atlanta.
+    assert rows.filter((pl.col("team") == "PIT") & (pl.col("week") == 9)).is_empty()
+    appearances = [
+        (8, "PIT", traded, "Traded passer", 250, 24),
+        (8, "CAR", missing_yards, "Missing yards", 400, 30),
+        (8, "BUF", missing_attempts, "Missing attempts", 450, 32),
+        (9, "CAR", missing_yards, "Missing yards", None, 25),
+        (9, "BUF", missing_attempts, "Missing attempts", 400, None),
+        (9, "NO", tied, "Other passer", 250, 25),
+        (10, "ATL", traded, "Traded passer", 275, 29),
+        (10, "CAR", missing_yards, "Missing yards", 380, 28),
+        (10, "BUF", missing_attempts, "Missing attempts", 385, 27),
+    ]
+    players = []
+    for week, team, player_id, name, yards, attempts in appearances:
+        game = rows.filter((pl.col("team") == team) & (pl.col("week") == week)).row(
+            0, named=True
+        )
+        players.append(
+            dict(
+                game,
+                player_id=player_id,
+                player_display_name=name,
+                passing_yards=yards,
+                attempts=attempts,
+            )
+        )
+    pl.concat([rows, pl.DataFrame(players, schema=rows.schema)]).write_parquet(source)
+
+    output = tmp_path / "history.json"
+    backfill([2022], tmp_path / "checkpoints", output, source_dir=sources)
+    [entry] = check_archive(output)["seasons"]
+    season = read_history_season(season_path(output, entry).read_bytes())
+    path = passing_replay_path(output, entry)
+    replay = read_passing_replay(path.read_bytes(), season)
+    weeks = {frame["week"]: frame["leaders"] for frame in replay["weeks"]}
+
+    assert list(weeks) == list(range(1, 19))
+    assert weeks[7] == []
+    assert [player["player_id"] for player in weeks[8]] == [
+        missing_attempts,
+        missing_yards,
+        traded,
+    ]
+    assert [(player["player_id"], player["yards"]) for player in weeks[9]] == [
+        (traded, 250),
+        (tied, 250),
+    ]
+    assert weeks[9][0]["franchise_ids"] == ["PIT"]
+    assert [(player["player_id"], player["yards"]) for player in weeks[10]] == [
+        (traded, 525),
+        (tied, 250),
+    ]
+    assert weeks[10][0]["franchise_ids"] == ["ATL", "PIT"]
+    assert weeks[18] == weeks[10] == season["leaderboards"]["passing_yards"]
+
+    weeks[18][0]["yards"] += 1
+    with pytest.raises(ValueError, match="Final passing replay frame disagrees"):
+        read_passing_replay(encode_snapshot(replay), season)
+    path.write_bytes(encode_snapshot(replay))
+    with pytest.raises(ValueError, match="Passing replay checksum mismatch"):
+        check_archive(output)
+
+
 def test_history_cli_builds_checks_and_appends_offline(tmp_path):
     sources = tmp_path / "raw"
     write_sources(sources)
@@ -161,4 +238,8 @@ def test_history_cli_builds_checks_and_appends_offline(tmp_path):
     assert (
         season_path(candidate, retained).read_bytes()
         == season_path(baseline, prior).read_bytes()
+    )
+    assert (
+        passing_replay_path(candidate, retained).read_bytes()
+        == passing_replay_path(baseline, prior).read_bytes()
     )
