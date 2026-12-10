@@ -93,6 +93,22 @@ def _complete_sums(columns: Iterable[str]) -> list[pl.Expr]:
     ]
 
 
+def _player_totals(rows: pl.DataFrame, stats: Iterable[str]) -> pl.DataFrame:
+    return (
+        rows.group_by("season", "player_id")
+        .agg(
+            pl.col("player_name")
+            .drop_nulls()
+            .last()
+            .fill_null(pl.col("player_id").first()),
+            pl.col("franchise_id").unique().sort().alias("franchise_ids"),
+            pl.len().alias("games_recorded"),
+            *_complete_sums(stats),
+        )
+        .sort("player_id")
+    )
+
+
 def _integer_stats(
     rows: pl.DataFrame, fields: list[str], counts: Iterable[str] = ()
 ) -> pl.DataFrame:
@@ -153,20 +169,7 @@ def _player_stats(
         .drop("player_display_name")
         .sort("week", "game_id", "player_id")
     )
-    seasons = (
-        rows.group_by("season", "player_id")
-        .agg(
-            pl.col("player_name")
-            .drop_nulls()
-            .last()
-            .fill_null(pl.col("player_id").first()),
-            pl.col("franchise_id").unique().sort().alias("franchise_ids"),
-            pl.len().alias("games_recorded"),
-            *_complete_sums(PLAYER_STATS),
-        )
-        .sort("player_id")
-    )
-    return rows, seasons, unidentified.height
+    return rows, _player_totals(rows, PLAYER_STATS), unidentified.height
 
 
 def _with_efficiency(rows: pl.DataFrame) -> pl.DataFrame:
@@ -266,6 +269,46 @@ def build_season_models(
     )
 
 
+def _yardage_leaders(players: pl.DataFrame, metric: str) -> list[dict]:
+    count = LEADERBOARD_METRICS[metric]
+    return (
+        players.filter((pl.col(count) > 0) & pl.col(metric).is_not_null())
+        .sort(metric, "player_id", descending=[True, False])
+        .head(10)
+        .select(
+            "player_id", "player_name", "franchise_ids", pl.col(metric).alias("yards")
+        )
+        .to_dicts()
+    )
+
+
+def passing_replay_frames(player_games: Path, last_week: int) -> list[dict]:
+    """Rank complete passing totals through each regular-season week."""
+    metric = "passing_yards"
+    stats = [metric, LEADERBOARD_METRICS[metric]]
+    games = pl.read_parquet(
+        player_games,
+        columns=[
+            "season",
+            "week",
+            "game_id",
+            "player_id",
+            "player_name",
+            "franchise_id",
+            *stats,
+        ],
+    ).sort("week", "game_id", "player_id")
+    return [
+        {
+            "week": week,
+            "leaders": _yardage_leaders(
+                _player_totals(games.filter(pl.col("week") <= week), stats), metric
+            ),
+        }
+        for week in range(1, last_week + 1)
+    ]
+
+
 def season_payload(tables: dict[str, pl.DataFrame]) -> dict:
     """Project team histories, weekly stats, and the top ten in three yardage groups."""
     metrics = [
@@ -297,19 +340,8 @@ def season_payload(tables: dict[str, pl.DataFrame]) -> dict:
     for team in teams:
         team["weeks"] = weekly[(team["franchise_id"],)].drop("franchise_id").to_dicts()
 
-    players = tables["player_season"]
-    leaderboards = {}
-    for metric, count in LEADERBOARD_METRICS.items():
-        leaderboards[metric] = (
-            players.filter((pl.col(count) > 0) & pl.col(metric).is_not_null())
-            .sort(metric, "player_id", descending=[True, False])
-            .head(10)
-            .select(
-                "player_id",
-                "player_name",
-                "franchise_ids",
-                pl.col(metric).alias("yards"),
-            )
-            .to_dicts()
-        )
+    leaderboards = {
+        metric: _yardage_leaders(tables["player_season"], metric)
+        for metric in LEADERBOARD_METRICS
+    }
     return {"teams": teams, "leaderboards": leaderboards}

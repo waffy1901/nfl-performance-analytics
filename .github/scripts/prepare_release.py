@@ -22,9 +22,11 @@ from nfl_analytics.history import backfill
 from nfl_analytics.history_contract import (
     DEFAULT_SEASONS,
     INDEX_GZIP_BUDGET,
+    REPLAY_GZIP_BUDGET,
     SEASON_GZIP_BUDGET,
     check_archive,
     gzip_size,
+    passing_replay_path,
     season_path,
 )
 from nfl_analytics.schedule_ingest import ScheduleManifest, ingest_schedules
@@ -190,6 +192,11 @@ def check_export(root: Path) -> None:
             measurements.append(
                 (f"Archive season {entry['season']}", size, SEASON_GZIP_BUDGET)
             )
+            if "passing_replay_sha256" in entry:
+                size = gzip_size(passing_replay_path(history, entry).read_bytes())
+                measurements.append(
+                    (f"Passing replay {entry['season']}", size, REPLAY_GZIP_BUDGET)
+                )
 
     lines = [
         "\n### Static export budgets\n",

@@ -26,13 +26,16 @@ from .history_contract import (
     SCHEMA_VERSION,
     check_archive,
     gzip_size,
+    last_regular_week,
+    passing_replay_path,
     read_history_season,
+    season_assets,
     season_entry,
     season_path,
     source_urls,
     validate_replacement,
 )
-from .history_models import build_season_models, season_payload
+from .history_models import build_season_models, passing_replay_frames, season_payload
 from .snapshot_contract import encode_snapshot
 from .teams import FIRST_SEASON
 
@@ -173,7 +176,7 @@ def _report(lines: list[str]) -> None:
 
 
 def _stage_archive(
-    summaries: list[dict],
+    summaries: list[tuple[dict, bytes]],
     output: Path,
     baseline: Path | None,
     *,
@@ -182,25 +185,24 @@ def _stage_archive(
     output.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=output.parent, prefix=".history-") as staging:
         index = Path(staging) / output.name
+        history = index.parent / "history"
+        history.mkdir()
         entries = []
         sizes = []
         previous = check_archive(baseline) if baseline is not None else None
         if preserve_baseline and baseline is not None and previous is not None:
             for entry in previous["seasons"]:
-                src = season_path(baseline, entry)
-                dest = season_path(index, entry)
-                dest.parent.mkdir(exist_ok=True)
-                data = src.read_bytes()
-                dest.write_bytes(data)
+                for path in season_assets(baseline, entry):
+                    copyfile(path, history / path.name)
                 entries.append(entry)
-                sizes.append(gzip_size(data))
-        for summary in summaries:
+                sizes.append(gzip_size(season_path(index, entry).read_bytes()))
+        for summary, replay in summaries:
             payload = encode_snapshot(summary)
             entry = season_entry(summary, payload)
+            entry["passing_replay_sha256"] = sha256(replay).hexdigest()
             entries.append(entry)
-            path = season_path(index, entry)
-            path.parent.mkdir(exist_ok=True)
-            path.write_bytes(payload)
+            season_path(index, entry).write_bytes(payload)
+            passing_replay_path(index, entry).write_bytes(replay)
             sizes.append(gzip_size(payload))
         entries.sort(key=lambda entry: entry["season"], reverse=True)
         payload = encode_snapshot(
@@ -210,11 +212,13 @@ def _stage_archive(
         candidate = check_archive(index)
         if previous is not None:
             validate_replacement(previous, candidate)
+        destination = output.parent / "history"
+        destination.mkdir(exist_ok=True)
         for entry in entries:
-            path = season_path(output, entry)
-            path.parent.mkdir(exist_ok=True)
-            if not path.is_file() or _sha256(path) != entry["sha256"]:
-                season_path(index, entry).replace(path)
+            for source, checksum in season_assets(index, entry).items():
+                path = destination / source.name
+                if not path.is_file() or _sha256(path) != checksum:
+                    source.replace(path)
         index.replace(output)
     return [
         "",
@@ -312,7 +316,17 @@ def backfill(
                                 season, paths, sources, root
                             )
                             result = "Built"
-                summaries.append(summary)
+                player_games = root / checkpoint["revision"] / "player_game.parquet"
+                replay = encode_snapshot(
+                    {
+                        "schema_version": SCHEMA_VERSION,
+                        "season": season,
+                        "weeks": passing_replay_frames(
+                            player_games, last_regular_week(summary)
+                        ),
+                    }
+                )
+                summaries.append((summary, replay))
                 counts = checkpoint["rows"]
                 lines.append(
                     f"| {season} | {result} | {input_bytes:,} | "

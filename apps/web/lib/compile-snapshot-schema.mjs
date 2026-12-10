@@ -8,7 +8,7 @@ const output = new URL("./generated/", import.meta.url);
 const ajv = new Ajv({ code: { source: true } });
 
 await mkdir(output, { recursive: true });
-for (const name of ["snapshot", "history-index", "history"]) {
+for (const name of ["snapshot", "history-index", "history", "history-passing-replay"]) {
   const schemaUrl = new URL(`../../../contracts/v1/${name}.schema.json`, import.meta.url);
   const schema = JSON.parse(await readFile(schemaUrl, "utf8"));
   const validate = ajv.compile(schema);

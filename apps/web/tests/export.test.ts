@@ -3,7 +3,9 @@ import { createHash } from "node:crypto";
 import { readFile, stat } from "node:fs/promises";
 import { test } from "node:test";
 import featuredTeams from "../app/featured-teams.json" with { type: "json" };
-import { HISTORY_PATH, historySeasonPath, readHistoryIndex, readHistorySeason } from "../lib/history.ts";
+import {
+  HISTORY_PATH, historySeasonPath, passingReplayPath, readHistoryIndex, readHistorySeason, readPassingReplay,
+} from "../lib/history.ts";
 import { readSnapshot, SNAPSHOT_PATH } from "../lib/snapshot.ts";
 
 const exportDirectory = new URL("../out/", import.meta.url);
@@ -50,7 +52,7 @@ test("the static export serves a v1 snapshot readable by the dashboard", async (
   }
 });
 
-test("the historical page exports the index and every addressable season", async (context) => {
+test("the historical page exports the index and every referenced season and replay", async (context) => {
   const page = await readFile(new URL("history/index.html", exportDirectory), "utf8");
   assert.match(page, /<h1>Historical NFL stats<\/h1>/);
   const staged = new URL(`../public${HISTORY_PATH}`, exportDirectory);
@@ -66,5 +68,12 @@ test("the historical page exports the index and every addressable season", async
     const season = readHistorySeason(JSON.parse(payload.toString("utf8")), entry.season);
     assert.equal(season.teams.length, entry.teams.length);
     assert.throws(() => readHistorySeason(season, entry.season + 1), /Unsupported historical season/);
+    if (entry.passing_replay_sha256) {
+      const path = passingReplayPath(entry.season, entry.passing_replay_sha256);
+      const payload = await readFile(new URL(path.slice(1), exportDirectory));
+      assert.equal(createHash("sha256").update(payload).digest("hex"), entry.passing_replay_sha256);
+      const replay = readPassingReplay(JSON.parse(payload.toString("utf8")), season);
+      assert.deepEqual(replay.weeks.at(-1)?.leaders, season.leaderboards.passing_yards);
+    }
   }
 });

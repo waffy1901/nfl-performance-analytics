@@ -2,9 +2,10 @@
 
 import { useEffect, useState, type ReactNode } from "react";
 import {
-  HISTORY_PATH, historySeasonPath, leaderboardMetrics, readHistoryIndex, readHistorySeason,
-  type HistoryEntry, type HistoryIndex, type HistoryTeam, type LeaderboardMetric,
-  type Offense, type TeamRecord,
+  HISTORY_PATH, historySeasonPath, leaderboardMetrics, passingReplayPath,
+  readHistoryIndex, readHistorySeason, readPassingReplay,
+  type HistoryEntry, type HistoryIndex, type HistorySeason, type HistoryTeam, type Leader,
+  type LeaderboardMetric, type Offense, type PassingReplay, type TeamRecord,
 } from "../../lib/history";
 import featuredTeams from "../featured-teams.json";
 
@@ -151,6 +152,97 @@ function WeeklyOffense({ team, series }: { team: HistoryTeam; series: "first" | 
   );
 }
 
+function PlayerLeaderboard({ label, leaders, yardageScale }: {
+  label: string;
+  leaders: Leader[];
+  yardageScale?: number;
+}) {
+  if (!leaders.length) return <p role="status">No complete statistics are available for these leaders.</p>;
+  return (
+    <Table label={label}>
+      <thead><tr><th scope="col">Rank</th><th scope="col">Player</th><th scope="col">Teams</th><th scope="col">Yards</th></tr></thead>
+      <tbody>
+        {leaders.map((player, position) => (
+          <tr key={player.player_id}>
+            <td>{position + 1}</td><th scope="row">{player.player_name}</th>
+            <td>{player.franchise_ids.join(", ")}</td>
+            <td>
+              {integer.format(player.yards)}
+              {yardageScale !== undefined && (
+                <span className="replay-yardage" aria-hidden="true">
+                  <span style={{ transform: `scaleX(${Math.max(0, player.yards) / yardageScale})` }} />
+                </span>
+              )}
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </Table>
+  );
+}
+
+function ReplayPlayback({ replay }: { replay: PassingReplay }) {
+  const [week, setWeek] = useState(1);
+  const [playing, setPlaying] = useState(false);
+  const lastWeek = replay.weeks.length;
+  const frame = replay.weeks[week - 1];
+  const yardageScale = Math.max(1, ...replay.weeks.flatMap(({ leaders }) => leaders.map(({ yards }) => yards)));
+
+  useEffect(() => {
+    if (!playing || week === lastWeek) return;
+    const timer = window.setTimeout(() => {
+      setWeek(week + 1);
+      if (week + 1 === lastWeek) setPlaying(false);
+    }, 1000);
+    return () => window.clearTimeout(timer);
+  }, [playing, week, lastWeek]);
+
+  return (
+    <>
+      <div className="replay-controls">
+        <button className="retry" type="button" onClick={() => {
+          if (!playing && week === lastWeek) setWeek(1);
+          setPlaying(!playing);
+        }}>
+          {playing ? "Pause" : "Play"}
+        </button>
+        <div className="replay-week">
+          <label htmlFor="replay-week" className="visually-hidden">Replay week</label>
+          <span aria-hidden="true">Week {week} of {lastWeek}</span>
+          <input id="replay-week" type="range" min={1} max={lastWeek} value={week}
+            aria-valuetext={`Week ${week} of ${lastWeek}`} onChange={(event) => {
+              setPlaying(false);
+              setWeek(Number(event.currentTarget.value));
+            }} />
+        </div>
+      </div>
+      <PlayerLeaderboard
+        label={`${replay.season} passing yards through Week ${week}`}
+        leaders={frame.leaders}
+        yardageScale={yardageScale}
+      />
+    </>
+  );
+}
+
+function ReplayFile({ season, checksum }: { season: HistorySeason; checksum: string }) {
+  const [read] = useState(() => (value: unknown) => readPassingReplay(value, season));
+  const { load, retry } = useArchiveFile(passingReplayPath(season.season, checksum), read);
+  return load.status === "ready"
+    ? <ReplayPlayback replay={load.data} />
+    : <LoadMessage state={load.status} label={`${season.season} passing replay`} retry={retry} />;
+}
+
+function PassingLeaderboardReplay({ season, checksum }: { season: HistorySeason; checksum: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <details className="history-replay" onToggle={(event) => setOpen(event.currentTarget.open)}>
+      <summary>Passing yards replay</summary>
+      {open && <ReplayFile season={season} checksum={checksum} />}
+    </details>
+  );
+}
+
 function SeasonDetails({ entry, first, second }: { entry: HistoryEntry; first: TeamRecord; second: TeamRecord }) {
   const [metric, setMetric] = useState<LeaderboardMetric>("passing_yards");
   const seasonNumber = entry.season;
@@ -163,7 +255,6 @@ function SeasonDetails({ entry, first, second }: { entry: HistoryEntry; first: T
   const firstTeam = season.teams.find((team) => team.franchise_id === first.franchise_id);
   const secondTeam = season.teams.find((team) => team.franchise_id === second.franchise_id);
   if (!firstTeam || !secondTeam) return <p role="status">Team statistics are unavailable.</p>;
-  const leaders = season.leaderboards[metric];
 
   return (
     <>
@@ -185,19 +276,10 @@ function SeasonDetails({ entry, first, second }: { entry: HistoryEntry; first: T
             </select>
           </div>
         </div>
-        {leaders.length ? (
-          <Table label={`${entry.season} ${leaderboardMetrics[metric]} leaders`}>
-            <thead><tr><th scope="col">Rank</th><th scope="col">Player</th><th scope="col">Teams</th><th scope="col">Yards</th></tr></thead>
-            <tbody>
-              {leaders.map((player, position) => (
-                <tr key={player.player_id}>
-                  <td>{position + 1}</td><th scope="row">{player.player_name}</th>
-                  <td>{player.franchise_ids.join(", ")}</td><td>{integer.format(player.yards)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </Table>
-        ) : <p role="status">No complete statistics are available for these leaders.</p>}
+        {metric === "passing_yards" && entry.passing_replay_sha256 && (
+          <PassingLeaderboardReplay season={season} checksum={entry.passing_replay_sha256} />
+        )}
+        <PlayerLeaderboard label={`${entry.season} ${leaderboardMetrics[metric]} leaders`} leaders={season.leaderboards[metric]} />
       </section>
     </>
   );

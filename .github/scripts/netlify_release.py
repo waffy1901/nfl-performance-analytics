@@ -122,6 +122,11 @@ def history_assets(index: bytes | None) -> dict[str, str]:
             raise ValueError("Invalid season reference in history index")
         seasons.add(season)
         assets[f"history/{season}-{checksum}.json"] = checksum
+        if "passing_replay_sha256" in entry:
+            replay = entry["passing_replay_sha256"]
+            if not isinstance(replay, str) or not re.fullmatch(r"[0-9a-f]{64}", replay):
+                raise ValueError("Invalid passing replay reference in history index")
+            assets[f"history/{season}-passing-replay-{replay}.json"] = replay
     return assets
 
 
@@ -317,7 +322,7 @@ def publish(package: Path) -> None:
         for path, expected in history_assets(index).items():
             if digest(archive.read(f"data/v1/{path}")) != expected:
                 raise ValueError(
-                    f"The release archive contains a changed season file {path}"
+                    f"The release archive contains a changed archive file {path}"
                 )
     payload = package.read_bytes()
     origin = production_url()

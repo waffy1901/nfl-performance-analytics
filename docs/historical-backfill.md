@@ -47,6 +47,8 @@ After the preflight passes and publication is intended, open **Actions → Publi
 
 Player IDs use nflverse's GSIS IDs. The pipeline drops unidentified rows with no production in the tracked fields and rejects unidentified rows with recorded production. Franchise IDs stay stable across relocation. The source team-game keys must match the final regular-season schedule. The 2022 slate has 271 finals following the Buffalo–Cincinnati cancellation. Leaderboards take the top ten complete totals with a positive attempt, carry, or reception count, with equal yardage ordered by GSIS ID.
 
+The passing replay applies the same leaderboard rules to `player_game.parquet` through the end of each regular-season week. Totals follow the player across teams and carry forward through weeks without an appearance. A missing yardage or attempt count makes a player ineligible from that week onward. Archive validation checks that the final frame matches the season passing leaderboard.
+
 | Metric | Coverage and definition |
 |---|---|
 | Weekly passing and rushing yards | Use nflverse's weekly team stats. Every final game has both team rows across 2016–2025. An unavailable statistic is `null`. |
@@ -58,6 +60,8 @@ The reviewed nflverse schedules, weekly player and team stats, and play-by-play 
 ## Publication and performance
 
 `/data/v1/history.json` contains season summaries and SHA-256 references to `/data/v1/history/<year>-<sha256>.json`. The referenced file contains the season's weekly stats, leaderboards, and source hashes. The schedule hash covers the selected season's projected rows. The checkpoint also retains the full asset hash. The main dashboard keeps its current snapshot endpoint. The history page fetches the index and one season at a time. [Index schema](../contracts/v1/history-index.schema.json) · [Season schema](../contracts/v1/history.schema.json) · [Release modes](releases.md)
+
+The `passing_replay_sha256` field points to `/data/v1/history/<year>-passing-replay-<sha256>.json`. Opening the replay fetches only the selected season's file. Static export checks validate each referenced replay and report its gzip size against an 8 KiB limit. A full `history` release with `history_season` blank builds replay files for every published season, including seasons from older indexes. An append carries forward the replay files already referenced by the baseline and builds the new season's replay. [Passing replay schema](../contracts/v1/history-passing-replay.schema.json)
 
 On November 28, 2026, the GitHub-hosted Ubuntu run processed 174,201 player-game rows, 19,521 player-season rows, and 5,278 team-game rows. The cold run read 225,918,262 source bytes and took 10.48 s wall time and 2.35 s CPU time. The resume took 0.39 s, read zero upstream bytes, and produced byte-identical JSON. A local run produced 1,832,361 bytes of Parquet. The sources contained 175 unidentified player rows without tracked production and one unrated play in 2019. [Hosted benchmark](https://github.com/waffy1901/nfl-performance-analytics/actions/runs/46221908865)
 
