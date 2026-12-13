@@ -2,7 +2,7 @@
 
 The dashboard compares NFL teams using regular-season results, scoring trends, and league rankings. It features the Atlanta Falcons and Pittsburgh Steelers by default. The project targets $0/month in infrastructure costs.
 
-The historical archive compares ten completed seasons and shows weekly offense and player yardage leaders.
+The historical archive compares ten completed seasons and shows weekly offense and player yardage leaders. Open **Advanced stats** at `/advanced/` to compare NFL offenses and defenses by EPA per play and success rate, or rank qualifying passers, rushers, and receivers by efficiency. [Metric definitions and qualifying thresholds](docs/historical-backfill.md#advanced-stats)
 
 The repository includes schedule ingestion, DuckDB analytics, a versioned JSON snapshot, and a static Next.js dashboard. See the [architecture](docs/architecture.md) and [GitHub roadmap](https://github.com/waffy1901/nfl-performance-analytics/issues/1).
 
@@ -77,17 +77,19 @@ npm run build
 EXPECT_SNAPSHOT=1 npm test
 ```
 
-Pull request CI stages a two-season snapshot from a checked-in replay and tests the static export in Chromium. Run the same checks from the repository root after installing dependencies.
+Pull request CI stages a two-season snapshot and an archive with synthetic efficiency stats. Run the same checks from the repository root after installing dependencies. Both fixture builders write to `apps/web/public/data/v1/`. Use a disposable checkout to keep an existing local dataset intact.
 
 ```sh
 uv run --locked --offline python tests/pipelines/build_snapshot_fixture.py
+uv run --locked --offline python tests/pipelines/build_history_fixture.py
 npm run build
-EXPECT_SNAPSHOT=1 npm test
+EXPECT_SNAPSHOT=1 EXPECT_HISTORY=1 npm test
+uv run --locked --offline python .github/scripts/prepare_release.py check-export apps/web/out
 npm exec --workspace apps/web -- playwright install chromium
 npm run test:browser
 ```
 
-The browser tests start a local server for `apps/web/out` and use the replay snapshot.
+The browser tests start a local server for `apps/web/out` and use both fixtures.
 
 ## Static export and Netlify
 

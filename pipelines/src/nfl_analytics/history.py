@@ -35,7 +35,12 @@ from .history_contract import (
     source_urls,
     validate_replacement,
 )
-from .history_models import build_season_models, passing_replay_frames, season_payload
+from .history_models import (
+    add_efficiency,
+    build_season_models,
+    passing_replay_frames,
+    season_payload,
+)
 from .snapshot_contract import encode_snapshot
 from .teams import FIRST_SEASON
 
@@ -104,6 +109,13 @@ def _read_checkpoint(root: Path, season: int) -> tuple[dict, dict] | None:
     summary = json.loads((root / revision / "season.json").read_bytes())
     if summary["season"] != season:
         raise ValueError(f"Invalid archive season in {root}")
+    if "player_efficiency" not in summary:
+        # Older checkpoints already contain the raw totals. Keep them immutable.
+        add_efficiency(
+            summary,
+            pl.read_parquet(root / revision / "team_game.parquet"),
+            pl.read_parquet(root / revision / "player_season.parquet"),
+        )
     return checkpoint, summary
 
 

@@ -15,6 +15,9 @@ export default function HomePage() {
             <a className="masthead-link" href="#comparison">
               Compare teams <span aria-hidden="true">↓</span>
             </a>
+            <Link className="masthead-link" href="/advanced/" prefetch={false}>
+              Advanced stats
+            </Link>
             <Link className="masthead-link" href="/history/" prefetch={false}>
               Historical stats
             </Link>

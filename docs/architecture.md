@@ -32,7 +32,7 @@ The ingestion command calls `nflreadpy.load_schedules()` with explicit seasons. 
 
 DuckDB reads the manifest's Parquet partitions and writes team-game results, season records, and source provenance to a local database. Final regular-season scores drive records, rankings, and scoring trends. Season rows also show how many games are still scheduled or unresolved. [Analytics schemas and metric definitions](../contracts/v1/analytics.md)
 
-The historical backfill joins weekly player and team stats and play-by-play data to final regular-season games. Each completed season commits a checksummed checkpoint with source lineage and player and team Parquet tables. The archive loads a compact team-history index and the selected season's offensive metrics and leaderboards. [Historical backfill](historical-backfill.md)
+The historical backfill joins weekly player and team stats and play-by-play data to final regular-season games. Each completed season commits a checksummed checkpoint with source lineage and player and team Parquet tables. Historical stats and advanced stats share a compact team-history index and load one season of team efficiency and player totals at a time. [Historical backfill](historical-backfill.md)
 
 ## Snapshot contract
 

@@ -1,0 +1,407 @@
+.advanced-header .masthead-inner {
+  min-height: 0;
+  padding-block: clamp(2rem, 5vw, 3rem);
+}
+
+.advanced-header h1 {
+  max-width: none;
+  font-size: clamp(2rem, 5vw, 3.4rem);
+}
+
+#advanced > .advanced-comparison {
+  margin-block-start: 0;
+}
+
+#advanced .history-help {
+  font-size: 0.9rem;
+}
+
+.efficiency-card,
+.efficiency-plot {
+  font-variant-numeric: tabular-nums;
+}
+
+.net-epa,
+.ranked-value,
+.player-tools,
+.plot-values {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.35rem 0.8rem;
+}
+
+.net-epa {
+  color: var(--series-color);
+  font-size: 0.9rem;
+  font-weight: 650;
+  margin-block: 0.6rem;
+}
+
+.net-epa .ranked-value {
+  font-size: 1.75rem;
+  letter-spacing: -0.04em;
+}
+
+.efficiency-card table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.875rem;
+  text-align: right;
+}
+
+.efficiency-card :is(th, td) {
+  border-top: 1px solid var(--line);
+  padding: 0.5rem 0;
+}
+
+.efficiency-card th:first-child {
+  text-align: left;
+}
+
+.efficiency-card thead,
+.stat-missing,
+.plot-values,
+.player-tools span {
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.ranked-value {
+  justify-content: flex-end;
+  gap: 0.2rem 0.4rem;
+  font-weight: 700;
+}
+
+.rank-tag {
+  min-width: 2.25rem;
+  padding: 0.12rem 0.25rem;
+  text-align: center;
+  border-radius: 0.3rem;
+  color: var(--series-color);
+  background: var(--series-background);
+  font-size: 0.75rem;
+  letter-spacing: normal;
+}
+
+.league-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
+  gap: 1.5rem;
+}
+
+.ranking-table {
+  border: 1px solid var(--line);
+  border-radius: 0.6rem;
+  max-height: 30rem;
+  scrollbar-color: #abb9a9 transparent;
+  isolation: isolate;
+}
+
+.ranking-table table {
+  border-collapse: separate;
+  border-spacing: 0;
+}
+
+.league-panel .ranking-table {
+  margin: 0;
+  max-height: 31.5rem;
+}
+
+.ranking-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: #f4f6f0;
+}
+
+.ranking-table th,
+.ranking-table td {
+  padding: 0.58rem 0.5rem;
+}
+
+.ranking-table tr > :nth-child(n + 3) {
+  text-align: right;
+}
+
+.ranking-table thead th {
+  white-space: normal;
+  font-size: 0.775rem;
+}
+
+.ranking-table th:has(button) {
+  padding-block: 0;
+}
+
+.ranking-table button {
+  min-height: 2.75rem;
+  border: none;
+  padding: 0;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  text-align: inherit;
+  cursor: pointer;
+}
+
+.ranking-table button span[aria-hidden] {
+  margin-left: 0.2rem;
+}
+
+.ranking-table button:hover,
+.ranking-table [aria-sort] button {
+  color: var(--first);
+  text-decoration: underline;
+  text-underline-offset: 0.18rem;
+}
+
+.ranking-table tbody tr {
+  background-color: var(--series-background, var(--surface));
+  color: var(--series-color, var(--ink));
+}
+
+.ranking-table tbody tr:hover {
+  background-color: #f1f4ea;
+}
+
+.efficiency-plot .chart-legend {
+  align-items: center;
+  margin-bottom: 0.65rem;
+}
+
+.median-label {
+  display: flex;
+  gap: 0.4rem;
+  align-items: center;
+  color: var(--muted);
+  font-size: 0.78rem;
+}
+
+.median-label::before {
+  content: "";
+  width: 1.4rem;
+  border-top: 2px dashed #647867;
+}
+
+.scatter {
+  position: relative;
+  margin: 0.75rem 1.1rem 1.6rem 3rem;
+  height: clamp(13rem, 20vw, 16rem);
+  color: var(--muted);
+  font-size: 0.72rem;
+}
+
+.scatter-y,
+.scatter-x,
+.median-x,
+.median-y,
+.scatter-dot,
+.scatter span {
+  position: absolute;
+}
+
+.scatter-y,
+.median-y {
+  width: 100%;
+  border-top: 1px solid var(--line);
+}
+
+.scatter-x,
+.median-x {
+  height: 100%;
+  border-left: 1px solid #e8ece5;
+}
+
+.scatter-y span {
+  right: calc(100% + 0.5rem);
+  transform: translateY(-50%);
+}
+
+.scatter-x span {
+  top: calc(100% + 0.3rem);
+  transform: translateX(-50%);
+}
+
+.median-x,
+.median-y {
+  border-style: dashed;
+  border-color: #647867;
+  pointer-events: none;
+}
+
+.median-x {
+  border-width: 0 0 0 1px;
+}
+
+.median-y {
+  border-width: 1px 0 0;
+}
+
+.scatter-dot {
+  display: grid;
+  place-items: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  padding: 0;
+  transform: translate(-50%, 50%);
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  cursor: pointer;
+}
+
+.scatter-dot::before {
+  content: "";
+  width: 0.55rem;
+  height: 0.55rem;
+  border: 1.5px solid white;
+  border-radius: 50%;
+  background: var(--series-color, #7d9286);
+}
+
+.scatter-dot:is(.series-first, .series-second) {
+  z-index: 1;
+}
+
+.scatter-dot:is(.series-first, .series-second)::before {
+  width: 0.9rem;
+  height: 0.9rem;
+}
+
+.scatter-dot.series-second::before {
+  border-radius: 2px;
+}
+
+.scatter-dot[aria-pressed="true"] {
+  z-index: 2;
+  outline: 2px solid var(--series-color, var(--ink));
+  outline-offset: -2px;
+}
+
+.plot-inspector {
+  padding: 0.6rem 0.85rem;
+  margin-top: 0.75rem;
+  border-radius: 0.5rem;
+  background: #f4f6f0;
+}
+
+.plot-inspector select {
+  font-size: 0.9rem;
+}
+
+.plot-values {
+  margin-top: 0.5rem;
+}
+
+.plot-values strong {
+  display: block;
+  color: var(--ink);
+  font-size: 0.94rem;
+}
+
+#players {
+  scroll-margin-top: 1rem;
+}
+
+.player-tools {
+  margin-top: 1rem;
+}
+
+.player-tools span {
+  display: block;
+}
+
+.player-team {
+  margin-left: 0.4rem;
+  font-size: 0.75rem;
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.compact-stat {
+  display: none;
+}
+
+.player-tools label {
+  width: min(100%, 17rem);
+}
+
+.player-tools input {
+  width: 100%;
+  min-height: 2.75rem;
+  border: 1px solid #879687;
+  padding: 0.45rem 0.65rem;
+  border-radius: 0.45rem;
+  font: inherit;
+}
+
+@media (max-width: 65rem) {
+  .league-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 32rem) {
+  #advanced .measure-toggle label span {
+    padding-inline: 0.55rem;
+  }
+
+  .efficiency-card table {
+    font-size: 0.8rem;
+    table-layout: fixed;
+  }
+
+  .efficiency-card th {
+    overflow-wrap: anywhere;
+  }
+
+  .ranking-table th,
+  .ranking-table td {
+    padding-inline: 0.35rem;
+  }
+
+  .ranking-table tbody th {
+    white-space: normal;
+    min-width: 3rem;
+  }
+
+  #players .ranking-table table {
+    table-layout: fixed;
+  }
+
+  #players .ranking-table th:first-child {
+    width: 11%;
+  }
+
+  #players .ranking-table th:nth-child(2) {
+    width: 35%;
+    overflow-wrap: anywhere;
+  }
+
+  .wide-stat {
+    display: none;
+  }
+
+  .compact-stat {
+    display: inline;
+  }
+
+  .player-team,
+  td .compact-stat {
+    display: block;
+    margin-left: 0;
+    color: var(--muted);
+    font-size: 0.7rem;
+  }
+
+  #players .ranking-table button {
+    font-size: 0.72rem;
+  }
+
+  .league-panel .ranking-table tbody th {
+    position: sticky;
+    left: 0;
+    background: inherit;
+  }
+}

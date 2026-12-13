@@ -31,25 +31,34 @@ export type HistoryEntry = {
 
 export type HistoryIndex = { schema_version: 1; seasons: HistoryEntry[] };
 
-export type Offense = {
-  passing_yards: number | null;
-  rushing_yards: number | null;
+export type Efficiency = {
   epa_per_play: number | null;
   success_rate: number | null;
   rated_plays: number;
   eligible_plays: number;
 };
 
+export type Offense = Efficiency & {
+  passing_yards: number | null;
+  rushing_yards: number | null;
+};
+
 type Week = Offense & { week: number; opponent_franchise_id: string };
-export type HistoryTeam = TeamRecord & Offense & { weeks: Week[] };
+export type HistoryTeam = TeamRecord & Offense & { weeks: Week[]; defense?: Efficiency };
 
 export type Leader = { player_id: string; player_name: string; franchise_ids: string[]; yards: number };
+
+export type EfficiencyBoard = {
+  minimum: number;
+  players: (Leader & { opportunities: number })[];
+};
 
 export type HistorySeason = {
   schema_version: 1;
   season: number;
   teams: HistoryTeam[];
   leaderboards: Record<LeaderboardMetric, Leader[]>;
+  player_efficiency?: Record<LeaderboardMetric, EfficiencyBoard>;
 };
 
 export type PassingReplay = {
@@ -81,7 +90,27 @@ export function readHistorySeason(value: unknown, expected: number): HistorySeas
   if (!validateSeason(value) || (value as HistorySeason).season !== expected) {
     throw new Error("Unsupported historical season");
   }
-  return value as HistorySeason;
+  const season = value as HistorySeason;
+  const ids = new Set(season.teams.map((team) => team.franchise_id));
+  if (ids.size !== season.teams.length || season.teams.some((team) =>
+    Boolean(team.defense) !== Boolean(season.player_efficiency) ||
+    [team, team.defense].some((stats) => stats && (
+      stats.rated_plays > stats.eligible_plays ||
+      (stats.epa_per_play === null) !== (stats.rated_plays === 0) ||
+      (stats.success_rate === null) !== (stats.rated_plays === 0)
+    ))
+  )) {
+    throw new Error("Invalid team efficiency coverage");
+  }
+  if (season.player_efficiency) {
+    for (const { minimum, players } of Object.values(season.player_efficiency)) {
+      if (new Set(players.map((player) => player.player_id)).size !== players.length ||
+        players.some((p) => p.opportunities < minimum || p.franchise_ids.some((id) => !ids.has(id)))) {
+        throw new Error("Invalid player efficiency coverage");
+      }
+    }
+  }
+  return season;
 }
 
 export function readPassingReplay(value: unknown, season: HistorySeason): PassingReplay {

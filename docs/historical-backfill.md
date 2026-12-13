@@ -57,6 +57,26 @@ The passing replay applies the same leaderboard rules to `player_game.parquet` t
 
 The reviewed nflverse schedules, weekly player and team stats, and play-by-play releases use CC BY 4.0. Credit Lee Sharpe’s nfldata and nflverse for schedules, and nflverse and nflfastR for stats and play-by-play. The archive contains normalized and aggregated data. [nflverse license](https://github.com/nflverse/nflverse-data/blob/main/LICENSE.md) · [Player stats](https://github.com/nflverse/nflverse-data/releases/tag/stats_player) · [Team stats](https://github.com/nflverse/nflverse-data/releases/tag/stats_team) · [Play-by-play](https://github.com/nflverse/nflverse-data/releases/tag/pbp) · [nflfastR fields](https://nflfastr.com/reference/fast_scraper.html)
 
+## Advanced stats
+
+`/advanced/` uses the same completed-season index and selected season file as `/history/`. The results snapshot has scores only. When a comparison links to a season outside the archive, the page names the fallback season and keeps the selected franchises where available.
+
+**Teams.** Each team's `defense` reports what opposing offenses gained against it. The publisher groups team games by opponent franchise ID, sums the unrounded EPA totals, successful plays and play counts, and divides by rated plays. A defense with no rated plays has no EPA or success rate. Zero is a valid value. The chart's median lines include only teams with both metrics on the selected side of the ball.
+
+Higher offensive EPA per play and success rate rank first. Lower EPA allowed per play and success rate allowed rank first on defense. Net EPA per play subtracts the published defensive value from the offensive value. Team rankings use the published values, which have three decimal places for EPA and four for success rate. Equal values share a rank with gaps after ties, as in `1, 1, 3`. Unavailable values receive no rank.
+
+**Players.** Each `player_efficiency` group stores the dashboard's minimum workload and all qualifying player totals. The thresholds keep small samples out of these comparisons.
+
+| Group | Rate | Minimum for a completed season |
+| --- | --- | --- |
+| Passing | Passing yards / attempts | 200 attempts |
+| Rushing | Rushing yards / carries | 100 carries |
+| Receiving | Receiving yards / receptions | 40 receptions |
+
+Players need complete yardage and workload totals for the category. Totals follow the player ID through trades. The group average divides all qualifying yards by all qualifying opportunities. Yards above average equals a player's yards minus that average times the player's opportunities. A passer with 2,400 yards on 300 attempts when the group averages 7.5 yards per attempt earns +150 yards above average. Ranking uses unrounded rates or yards above average. Searching by player name or team code retains the full group's ranks and average.
+
+Older v1 seasons without `defense` and `player_efficiency` still support offensive comparisons. A full backfill can derive both fields from verified `team_game.parquet` and `player_season.parquet` checkpoints without downloading those seasons again. A full `history` release with `history_season` blank updates previously published seasons. Appending a new season preserves earlier files byte for byte.
+
 ## Publication and performance
 
 `/data/v1/history.json` contains season summaries and SHA-256 references to `/data/v1/history/<year>-<sha256>.json`. The referenced file contains the season's weekly stats, leaderboards, and source hashes. The schedule hash covers the selected season's projected rows. The checkpoint also retains the full asset hash. The main dashboard keeps its current snapshot endpoint. The history page fetches the index and one season at a time. [Index schema](../contracts/v1/history-index.schema.json) · [Season schema](../contracts/v1/history.schema.json) · [Release modes](releases.md)
