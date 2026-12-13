@@ -8,6 +8,7 @@ import {
   type LeaderboardMetric, type Offense, type PassingReplay, type TeamRecord,
 } from "../../lib/history";
 import featuredTeams from "../featured-teams.json";
+import AdvancedStats from "../advanced/advanced-stats";
 
 type Load<T> = { status: "loading" | "unavailable" } | { status: "ready"; data: T };
 const integer = new Intl.NumberFormat("en-US");
@@ -243,7 +244,12 @@ function PassingLeaderboardReplay({ season, checksum }: { season: HistorySeason;
   );
 }
 
-function SeasonDetails({ entry, first, second }: { entry: HistoryEntry; first: TeamRecord; second: TeamRecord }) {
+function SeasonDetails({ entry, first, second, advanced }: {
+  entry: HistoryEntry;
+  first: TeamRecord;
+  second: TeamRecord;
+  advanced: boolean;
+}) {
   const [metric, setMetric] = useState<LeaderboardMetric>("passing_yards");
   const seasonNumber = entry.season;
   const [read] = useState(() => (value: unknown) => readHistorySeason(value, seasonNumber));
@@ -255,6 +261,7 @@ function SeasonDetails({ entry, first, second }: { entry: HistoryEntry; first: T
   const firstTeam = season.teams.find((team) => team.franchise_id === first.franchise_id);
   const secondTeam = season.teams.find((team) => team.franchise_id === second.franchise_id);
   if (!firstTeam || !secondTeam) return <p role="status">Team statistics are unavailable.</p>;
+  if (advanced) return <AdvancedStats season={season} selected={[firstTeam, secondTeam]} />;
 
   return (
     <>
@@ -285,9 +292,15 @@ function SeasonDetails({ entry, first, second }: { entry: HistoryEntry; first: T
   );
 }
 
-function HistoryExplorer({ index }: { index: HistoryIndex }) {
-  const [season, setSeason] = useState(index.seasons[0].season);
-  const [teamIds, setTeamIds] = useState(() => featuredTeams.map(({ id }) => id));
+function HistoryExplorer({ index, advanced }: { index: HistoryIndex; advanced: boolean }) {
+  // This explorer mounts after the client has fetched the index. Resolve deep
+  // links against the actual seasons and franchises in that archive.
+  const [query] = useState(() => new URLSearchParams(window.location.search));
+  const [season, setSeason] = useState(Number(query.get("season")) || index.seasons[0].season);
+  const [teamIds, setTeamIds] = useState(() => [
+    query.get("first") ?? featuredTeams[0].id,
+    query.get("second") ?? featuredTeams[1].id,
+  ]);
   const entry = index.seasons.find((item) => item.season === season) ?? index.seasons[0];
   const teams = entry.teams.toSorted((a, b) => a.team_name.localeCompare(b.team_name, "en-US"));
   const first = teams.find((team) => team.franchise_id === teamIds[0]) ?? teams[0];
@@ -297,11 +310,21 @@ function HistoryExplorer({ index }: { index: HistoryIndex }) {
   return (
     <>
       <section aria-labelledby="histories-title">
-        <div className="comparison-heading"><h2 id="histories-title">Franchise comparison</h2></div>
+        <div className="comparison-heading">
+          <h2 id="histories-title">{advanced ? "Team efficiency" : "Franchise comparison"}</h2>
+          {advanced ? <a href="#players">Player efficiency ↓</a> : (
+            <a href={`/advanced/?season=${entry.season}&first=${first.franchise_id}&second=${second.franchise_id}`}>
+              Advanced stats for {entry.season} →
+            </a>
+          )}
+        </div>
+        {season !== entry.season && (
+          <p className="history-help">The archive does not include {season}. Showing the latest completed season, {entry.season}.</p>
+        )}
         <div className="filters">
           <div className="filter">
-            <label htmlFor="history-season">Detail season</label>
-            <select id="history-season" value={season} onChange={(event) => setSeason(Number(event.target.value))}>
+            <label htmlFor="history-season">{advanced ? "Season" : "Detail season"}</label>
+            <select id="history-season" value={entry.season} onChange={(event) => setSeason(Number(event.target.value))}>
               {index.seasons.map((item) => <option key={item.season}>{item.season}</option>)}
             </select>
           </div>
@@ -319,9 +342,9 @@ function HistoryExplorer({ index }: { index: HistoryIndex }) {
             </div>
           ))}
         </div>
-        <TeamHistories index={index} first={first} second={second} />
+        {!advanced && <TeamHistories index={index} first={first} second={second} />}
       </section>
-      <SeasonDetails key={entry.sha256} entry={entry} first={first} second={second} />
+      <SeasonDetails key={entry.sha256} entry={entry} first={first} second={second} advanced={advanced} />
       <section className="data-source" aria-labelledby="history-source">
         <div>
           <h2 id="history-source">Data sources</h2>
@@ -336,9 +359,9 @@ function HistoryExplorer({ index }: { index: HistoryIndex }) {
   );
 }
 
-export default function HistoryDashboard() {
+export default function HistoryDashboard({ advanced = false }: { advanced?: boolean }) {
   const { load, retry } = useArchiveFile(HISTORY_PATH, readHistoryIndex);
   return load.status === "ready"
-    ? <HistoryExplorer index={load.data} />
+    ? <HistoryExplorer index={load.data} advanced={advanced} />
     : <LoadMessage state={load.status} label="historical seasons" retry={retry} />;
 }

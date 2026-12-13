@@ -1,4 +1,4 @@
-"""Build one season of player stats, team results, and offensive efficiency."""
+"""Build one season of player stats, team results, and efficiency metrics."""
 
 from collections.abc import Iterable
 from datetime import datetime
@@ -8,6 +8,7 @@ from pathlib import Path
 import duckdb
 import polars as pl
 
+from .history_contract import PLAYER_MINIMUMS
 from .schedules import (
     normalize_games,
     project_schedule_fields,
@@ -309,6 +310,53 @@ def passing_replay_frames(player_games: Path, last_week: int) -> list[dict]:
     ]
 
 
+def add_efficiency(
+    summary: dict, team_games: pl.DataFrame, player_seasons: pl.DataFrame
+) -> None:
+    """Project advanced stats from the same totals for new and resumed seasons."""
+    # Each offense's opponent defended these plays. Aggregate before rounding.
+    allowed = team_games.group_by("opponent_franchise_id").agg(
+        pl.col(*PLAY_COUNTS, "epa_total").sum()
+    )
+    defense = {
+        row.pop("opponent_franchise_id"): row
+        for row in _with_efficiency(allowed)
+        .select(
+            "opponent_franchise_id",
+            "eligible_plays",
+            "rated_plays",
+            "epa_per_play",
+            "success_rate",
+        )
+        .to_dicts()
+    }
+    for team in summary["teams"]:
+        team["defense"] = defense[team["franchise_id"]]
+
+    # Keep the whole qualifying field, including players outside the yardage top ten.
+    summary["player_efficiency"] = {
+        metric: {
+            "minimum": PLAYER_MINIMUMS[metric],
+            "players": (
+                player_seasons.filter(
+                    (pl.col(count) >= PLAYER_MINIMUMS[metric])
+                    & pl.col(metric).is_not_null()
+                )
+                .sort("player_id")
+                .select(
+                    "player_id",
+                    "player_name",
+                    "franchise_ids",
+                    pl.col(metric).alias("yards"),
+                    pl.col(count).alias("opportunities"),
+                )
+                .to_dicts()
+            ),
+        }
+        for metric, count in LEADERBOARD_METRICS.items()
+    }
+
+
 def season_payload(tables: dict[str, pl.DataFrame]) -> dict:
     """Project team histories, weekly stats, and the top ten in three yardage groups."""
     metrics = [
@@ -344,4 +392,6 @@ def season_payload(tables: dict[str, pl.DataFrame]) -> dict:
         metric: _yardage_leaders(tables["player_season"], metric)
         for metric in LEADERBOARD_METRICS
     }
-    return {"teams": teams, "leaderboards": leaderboards}
+    summary = {"teams": teams, "leaderboards": leaderboards}
+    add_efficiency(summary, tables["team_game"], tables["player_season"])
+    return summary

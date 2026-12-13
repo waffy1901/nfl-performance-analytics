@@ -1,6 +1,7 @@
 import json
 import subprocess
 import sys
+from hashlib import sha256
 from pathlib import Path
 
 import polars as pl
@@ -116,10 +117,92 @@ def test_null_stats_weighted_efficiency_and_stable_traded_player(tmp_path):
     assert traded["passing_yards"] is None
     assert traded["games_recorded"] == 18
     assert player_seasons.filter(pl.col("player_id") == atl)["games_recorded"][0] == 16
+    boards = season["player_efficiency"]
+    assert pit not in {row["player_id"] for row in boards["passing_yards"]["players"]}
+    runner = next(
+        row for row in boards["rushing_yards"]["players"] if row["player_id"] == pit
+    )
+    assert runner["franchise_ids"] == ["ATL", "PIT"]
+    assert runner["yards"] == 18 * 75
+    assert runner["opportunities"] == traded["carries"]
 
     season_path(output, entry).write_bytes(b"corrupt")
     with pytest.raises(ValueError, match="checksum mismatch"):
         check_archive(output)
+
+
+def test_defense_uses_opponents_raw_plays_and_validates_advanced_stats(tmp_path):
+    sources = tmp_path / "raw"
+    write_sources(sources)
+    path = sources / "play_by_play_2022.parquet"
+    plays = pl.read_parquet(path)
+    # Atlanta's Week 2 opponent defends three rated plays against Atlanta
+    # and two in every other game. New Orleans faces no rated plays all year.
+    plays.with_columns(
+        pl.when(
+            pl.col("game_id").str.contains("_NO(?:_|$)") & (pl.col("posteam") != "NO")
+        )
+        .then(None)
+        .when(pl.col("posteam") != "ATL")
+        .then(0.0)
+        .otherwise(pl.col("epa"))
+        .alias("epa")
+    ).write_parquet(path)
+    output = tmp_path / "history.json"
+    backfill([2022], tmp_path / "checkpoints", output, source_dir=sources)
+    [entry] = check_archive(output)["seasons"]
+    season = read_history_season(season_path(output, entry).read_bytes())
+    teams = {team["franchise_id"]: team for team in season["teams"]}
+    assert teams["LA"]["defense"] == {
+        "epa_per_play": round(4 / 35, 3),
+        "success_rate": round(2 / 35, 4),
+        "rated_plays": 35,
+        "eligible_plays": 35,
+    }
+    assert teams["NO"]["defense"] == {
+        "epa_per_play": None,
+        "success_rate": None,
+        "rated_plays": 0,
+        "eligible_plays": 34,
+    }
+    assert teams["ATL"]["defense"]["epa_per_play"] == 0
+    assert teams["ATL"]["defense"]["success_rate"] == 0
+    teams["LA"]["defense"]["epa_per_play"] = 0.5
+    with pytest.raises(ValueError, match="Inconsistent defensive epa_per_play"):
+        read_history_season(encode_snapshot(season))
+    teams["LA"]["defense"]["epa_per_play"] = round(4 / 35, 3)
+    passing = season["player_efficiency"]["passing_yards"]
+    assert len(passing["players"]) > 10
+    passing["players"][0]["opportunities"] = passing["minimum"] - 1
+    with pytest.raises(ValueError, match="Invalid player efficiency"):
+        read_history_season(encode_snapshot(season))
+
+
+def test_legacy_checkpoint_adds_efficiency_offline_without_rewriting_it(tmp_path):
+    sources = tmp_path / "raw"
+    write_sources(sources)
+    output = tmp_path / "history.json"
+    checkpoints = tmp_path / "checkpoints"
+    backfill([2022], checkpoints, output, source_dir=sources)
+    [entry] = check_archive(output)["seasons"]
+    manifest = checkpoints / "season=2022" / "manifest.json"
+    checkpoint = json.loads(manifest.read_bytes())
+    path = manifest.parent / checkpoint["revision"] / "season.json"
+    season = json.loads(path.read_bytes())
+    del season["player_efficiency"]
+    for team in season["teams"]:
+        del team["defense"]
+    legacy = encode_snapshot(season)
+    read_history_season(legacy)
+    path.write_bytes(legacy)
+    checkpoint["files"]["season.json"] = {
+        "bytes": len(legacy),
+        "sha256": sha256(legacy).hexdigest(),
+    }
+    manifest.write_bytes(encode_snapshot(checkpoint))
+    backfill([2022], checkpoints, output, source_dir=tmp_path / "absent")
+    assert check_archive(output)["seasons"] == [entry]
+    assert path.read_bytes() == legacy
 
 
 def test_passing_replay_carries_byes_and_ranks_complete_totals_by_player_id(tmp_path):

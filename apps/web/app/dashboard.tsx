@@ -264,7 +264,12 @@ function Comparison({ snapshot }: { snapshot: Snapshot }) {
           <TeamCard team={first} series="first" tied={first.league_rank !== null && (rankCounts.get(first.league_rank) ?? 0) > 1} />
           <TeamCard team={second} series="second" tied={second.league_rank !== null && (rankCounts.get(second.league_rank) ?? 0) > 1} />
         </div>
-        <p className="comparison-note">League rank uses win percentage. A tie counts as half a win.</p>
+        <p className="comparison-note">
+          League rank uses win percentage. A tie counts as half a win.{" "}
+          <a href={`/advanced/?season=${season.season}&first=${first.franchise_id}&second=${second.franchise_id}`}>
+            Compare {first.franchise_id} and {second.franchise_id} in advanced stats
+          </a>
+        </p>
       </section>
       <ScoringTrends teams={[first, second]} />
       <DataSource snapshot={snapshot} season={season} />

@@ -92,6 +92,7 @@ def write_sources(directory: Path, *, append_fixture: bool = False) -> None:
                 }
                 missing = team == "ATL" and game["week"] == 1
                 yards = None if missing else 100 + side
+                team_number = int(player_ids[team].split("-")[1])
                 team_stats.append(
                     dict(**identity, team=team, passing_yards=yards, rushing_yards=75)
                 )
@@ -104,14 +105,20 @@ def write_sources(directory: Path, *, append_fixture: bool = False) -> None:
                         passing_yards=yards,
                         rushing_yards=75,
                         receiving_yards=50,
-                        attempts=10,
-                        carries=10,
-                        receptions=5,
+                        attempts=13 + team_number % 5,
+                        carries=8 + team_number % 6,
+                        receptions=4 + team_number % 4,
                     )
                 )
                 for index, (kind, value) in enumerate(
                     (("pass", 2.0), ("run", -1.0), ("qb_kneel", 100.0))
                 ):
+                    # Vary efficiency across the league while keeping Atlanta's
+                    # uneven play counts and Chicago's zero EPA as test cases.
+                    if team == "CHI" and kind == "pass":
+                        value = 1.0
+                    elif team not in {"ATL", "CHI"} and kind == "run":
+                        value = (team_number + game["week"]) % 23 / 4 - 4
                     plays.append(
                         dict(
                             **identity,

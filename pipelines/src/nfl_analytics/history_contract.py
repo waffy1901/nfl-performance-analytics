@@ -4,7 +4,7 @@ import gzip
 import json
 from functools import cache
 from hashlib import sha256
-from math import isfinite
+from math import fsum, isfinite
 from pathlib import Path
 
 from jsonschema import Draft7Validator
@@ -22,6 +22,7 @@ REPLAY_GZIP_BUDGET = 8 * 1024
 MAX_ARCHIVE_SEASONS = 11
 DEFAULT_SEASONS = tuple(range(2016, 2026))
 DEFAULT_OUTPUT = Path("apps/web/public/data/v1/history.json")
+PLAYER_MINIMUMS = {"passing_yards": 200, "rushing_yards": 100, "receiving_yards": 40}
 RECORD_FIELDS = (
     "franchise_id",
     "team_name",
@@ -96,6 +97,39 @@ def _validate_leaderboard(board: list[dict], franchises: set[str], label: str) -
         raise ValueError(f"Invalid leaderboard franchise in {label}")
 
 
+def _validate_defense(defense: dict, opponents: list[dict]) -> None:
+    _validate_coverage(defense)
+    for count in ("eligible_plays", "rated_plays"):
+        if defense[count] != sum(week[count] for week in opponents):
+            raise ValueError("Inconsistent defensive play counts")
+    if defense["rated_plays"]:
+        # Weekly means and the season mean are independently rounded. Their
+        # difference can be at most one unit in the last published place.
+        for metric, unit in (("epa_per_play", 0.001), ("success_rate", 0.0001)):
+            total = fsum(
+                week[metric] * week["rated_plays"]
+                for week in opponents
+                if week["rated_plays"]
+            )
+            if abs(total / defense["rated_plays"] - defense[metric]) > unit + 1e-12:
+                raise ValueError(f"Inconsistent defensive {metric}")
+
+
+def _validate_player_efficiency(boards: dict, franchises: set[str]) -> None:
+    for metric, board in boards.items():
+        ids = [player["player_id"] for player in board["players"]]
+        if (
+            board["minimum"] != PLAYER_MINIMUMS[metric]
+            or ids != sorted(set(ids))
+            or any(
+                player["opportunities"] < board["minimum"]
+                or set(player["franchise_ids"]) - franchises
+                for player in board["players"]
+            )
+        ):
+            raise ValueError(f"Invalid player efficiency for {metric}")
+
+
 def _validate_season(item: dict) -> None:
     season = item["season"]
     expected = _validate_records(item)
@@ -104,6 +138,7 @@ def _validate_season(item: dict) -> None:
     ):
         raise ValueError(f"Unrecognized archive source in {season}")
     opponents = set()
+    faced = {franchise: [] for franchise in expected}
     for team in item["teams"]:
         franchise = team["franchise_id"]
         weeks = team["weeks"]
@@ -124,10 +159,18 @@ def _validate_season(item: dict) -> None:
             if opponent == franchise or opponent not in expected:
                 raise ValueError(f"Invalid opponent for {franchise} in {season}")
             opponents.add((week["week"], franchise, opponent))
+            faced[opponent].append(week)
     if any((week, away, home) not in opponents for week, home, away in opponents):
         raise ValueError(f"Unmatched opponent in {season}")
 
     franchises = set(expected)
+    for team in item["teams"]:
+        if ("defense" in team) != ("player_efficiency" in item):
+            raise ValueError(f"Incomplete advanced stats in {season}")
+        if "defense" in team:
+            _validate_defense(team["defense"], faced[team["franchise_id"]])
+    if "player_efficiency" in item:
+        _validate_player_efficiency(item["player_efficiency"], franchises)
     for board in item["leaderboards"].values():
         _validate_leaderboard(board, franchises, str(season))
 

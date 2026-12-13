@@ -55,6 +55,8 @@ test("the static export serves a v1 snapshot readable by the dashboard", async (
 test("the historical page exports the index and every referenced season and replay", async (context) => {
   const page = await readFile(new URL("history/index.html", exportDirectory), "utf8");
   assert.match(page, /<h1>Historical NFL stats<\/h1>/);
+  const advanced = await readFile(new URL("advanced/index.html", exportDirectory), "utf8");
+  assert.match(advanced, /<h1>Advanced NFL stats<\/h1>/);
   const staged = new URL(`../public${HISTORY_PATH}`, exportDirectory);
   if (!(await stat(staged, { throwIfNoEntry: false })) && process.env.EXPECT_HISTORY !== "1") {
     context.skip("No archive staged for this build");
@@ -68,6 +70,17 @@ test("the historical page exports the index and every referenced season and repl
     const season = readHistorySeason(JSON.parse(payload.toString("utf8")), entry.season);
     assert.equal(season.teams.length, entry.teams.length);
     assert.throws(() => readHistorySeason(season, entry.season + 1), /Unsupported historical season/);
+    if (season.player_efficiency) {
+      const invalid = structuredClone(season);
+      delete invalid.teams[0].defense;
+      assert.throws(() => readHistorySeason(invalid, entry.season), /Invalid team efficiency/);
+      const passing = invalid.player_efficiency!.passing_yards;
+      if (passing.players.length) {
+        invalid.teams[0] = season.teams[0];
+        passing.players[0].opportunities = passing.minimum - 1;
+        assert.throws(() => readHistorySeason(invalid, entry.season), /Invalid player efficiency/);
+      }
+    }
     if (entry.passing_replay_sha256) {
       const path = passingReplayPath(entry.season, entry.passing_replay_sha256);
       const payload = await readFile(new URL(path.slice(1), exportDirectory));
